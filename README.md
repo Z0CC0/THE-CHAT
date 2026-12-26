@@ -42,23 +42,25 @@ Si inoltra solo dentro lo stesso servizio. Di WhatsApp si vede la storia che man
 
 ## Quanto pesa
 
-Misurata il 26/12/2026 sullo stesso PC (Windows 11, Ryzen 9 9950X3D, 32 GB), con i miei account collegati e le app
-ferme per 30 secondi. THE CHAT tiene collegati **tutti e due** i servizi.
+Misurata il 26/12/2026 sullo stesso PC (Windows 11, Ryzen 9 9950X3D, 32 GB), con i miei account collegati, le finestre
+aperte e senza toccarle. THE CHAT tiene collegati **tutti e due** i servizi.
 
 | | THE CHAT 0.1.0 | WhatsApp 2.2646 | Telegram Desktop 7.0.9 |
 |---|---|---|---|
-| Memoria impegnata | **49 MB** | 659 MB | 582 MB |
-| RAM usata solo da lei | 31 MB | 425 MB | **14 MB** |
-| Memoria della scheda video | **0 MB** | 133 MB | 63 MB |
+| Memoria impegnata | **48 MB** | 659 MB | 303 MB |
+| RAM usata solo da lei | **33 MB** | 425 MB | 173 MB |
+| Memoria della scheda video | **0 MB** | 133 MB | 16 MB |
 | Processi | 3 | 7 | **1** |
-| Processore, su un core | 0,0% | 0,6% | 0,1% |
+| Processore, su un core | **0,0%** | 0,6% | 5,6% |
 | Spazio del programma | **79 MB** | 220 MB | 209 MB |
 
 Come leggerla:
-- la **memoria impegnata** è quella che il programma ha chiesto a Windows, e il confronto più equo;
-- la RAM di Telegram è così bassa perché era aperto da più di dieci ore e con la finestra nascosta: Windows aveva già
-  spostato altrove quasi tutto. THE CHAT era aperta da un paio di minuti, con la finestra visibile;
-- è una misura sola, a riposo e con poche chat: scorrendo chat piene di foto i numeri salgono, per tutti;
+- THE CHAT e Telegram sono stati avviati insieme e letti sei volte in un minuto, a partire da 40 secondi dopo, con valori
+  uguali; il processore di Telegram comprende quindi il lavoro dell'avvio. WhatsApp è stato letto una volta sola, un paio di
+  minuti dopo averne aperto la finestra;
+- col tempo cambia: dopo più di dieci ore Telegram impegnava 582 MB, ma solo 23 erano ancora nella RAM, perché Windows
+  sposta altrove ciò che non serve; il processore era sceso allo 0,4%;
+- è a riposo e con poche chat: scorrendo chat piene di foto i numeri salgono, per tutti;
 - le app ufficiali fanno più cose, e parte del loro peso viene da lì.
 
 ## Installarla
