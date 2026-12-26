@@ -4,7 +4,7 @@ import { Tocco } from "menu.slint";
 import { Tema } from "tema.slint";
 import { Stato, VoceChat } from "stato.slint";
 import { Detto, Contatore, Tondo } from "comuni.slint";
-import { IconaIndietro, IconaAvanti, IconaArchivio, IconaFreccine, IconaImpostazioni, IconaWhatsApp, IconaTelegram } from "icone.slint";
+import { IconaNuvoletta, IconaIndietro, IconaAvanti, IconaArchivio, IconaFreccine, IconaImpostazioni, IconaWhatsApp, IconaTelegram } from "icone.slint";
 
 component TastoTesta inherits Rectangle {
     in property <bool> attivo;
@@ -173,7 +173,7 @@ export component Laterale inherits Rectangle {
             height: 83px;
             spacing: 6px;
             alignment: start;
-            Text { text: "C"; color: Tema.rosso; font-size: 20px; font-weight: 800; letter-spacing: -0.4px; horizontal-alignment: center; height: 23px; }
+            HorizontalLayout { alignment: center; height: 23px; IconaNuvoletta { } }
             HorizontalLayout { alignment: center; Ingranaggio { } }
             HorizontalLayout {
                 alignment: center;
