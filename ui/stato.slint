@@ -51,6 +51,10 @@ export global Stato {
     in-out property <length> menu-y;
     in-out property <Messaggio> menu-messaggio;
     in-out property <VoceChat> menu-chat;
+    in-out property <bool> menu-scelto;              // il tasto destro era sopra il pezzo scelto: «Copia» copia quello
+    // il testo scelto col mouse: il messaggio che ne ha un pezzo ("" = nessuno). `copia-scelto` cresce quando va copiato
+    in-out property <string> scelto;
+    in-out property <int> copia-scelto;
     // «Inoltra»: a chi
     in-out property <string> inoltra;                // il messaggio; "" = chiuso
     in property <[VoceChat]> inoltra-chat;

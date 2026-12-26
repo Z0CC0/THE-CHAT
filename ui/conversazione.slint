@@ -8,7 +8,8 @@ import { Spunta, Spunte, IconaPiu, IconaIndietro, IconaAvanti, IconaChiudi, Icon
 component Fumetto inherits VerticalLayout {
     in property <Messaggio> m;
     in property <length> largo;       // quanto spazio c'e'
-    function menu(x: length, y: length) { Stato.menu-messaggio = root.m; Stato.menu-x = x; Stato.menu-y = y; Stato.menu = "messaggio"; }
+    callback ridai();                 // il cursore torna alla casella
+    function menu(x: length, y: length) { Stato.menu-scelto = testo.sotto(x - testo.absolute-position.x, y - testo.absolute-position.y); Stato.menu-messaggio = root.m; Stato.menu-x = x; Stato.menu-y = y; Stato.menu = "messaggio"; }
     spacing: 8px;
     if root.m.giorno != "": Text { text: root.m.giorno; color: Tema.testo-spento; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; height: 24px; }
     HorizontalLayout {
@@ -81,7 +82,50 @@ component Fumetto inherits VerticalLayout {
                     }
                     HorizontalLayout {
                         spacing: 12px;
-                        testo := Text { horizontal-stretch: 1; text: root.m.testo; color: Tema.testo; font-size: 14px; wrap: word-wrap; }
+                        // Si sceglie col mouse, ma il cursore non lo tiene mai: lo ridà subito alla casella, che cosi' riceve i tasti.
+                        // Perderlo toglie la scelta (la parola del doppio clic): si rimette.
+                        testo := TextInput {
+                            property <Point> punto;       // dove sta il cursore dell'ultima scelta
+                            property <bool> suo: Stato.scelto == root.m.id;
+                            property <int> copie: Stato.copia-scelto;
+                            horizontal-stretch: 1;
+                            text: root.m.testo;
+                            enabled: root.m.testo != "";
+                            read-only: true;
+                            single-line: false;
+                            wrap: word-wrap;
+                            color: Tema.testo;
+                            font-size: 14px;
+                            text-cursor-width: 0px;
+                            selection-background-color: #ffffff55;
+                            selection-foreground-color: Tema.testo;
+                            cursor-position-changed(p) => { self.punto = p; }
+                            changed suo => { if !self.suo { self.clear-selection(); } }
+                            changed copie => { if self.suo { self.copy(); } }
+                            changed has-focus => {
+                                if self.has-focus {
+                                    Stato.scelto = root.m.id;
+                                    self.rimetti(self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+                                }
+                            }
+                            function rimetti(da: int, a: int) {
+                                root.ridai();
+                                if da != a { self.set-selection-offsets(da, a); }
+                            }
+                            /// Questo punto sta sopra il pezzo scelto?
+                            public function sotto(x: length, y: length) -> bool {
+                                if !self.suo || !self.has-selection || x < 0px || y < 0px || x > self.width || y > self.height { return false; }
+                                return self.fra(x, y, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+                            }
+                            function fra(x: length, y: length, da: int, a: int) -> bool {
+                                self.set-selection-offsets(a, min(da, a));
+                                return self.fra-punti(x, y, da, a, self.punto);
+                            }
+                            function fra-punti(x: length, y: length, da: int, a: int, inizio: Point) -> bool {
+                                self.set-selection-offsets(min(da, a), max(da, a));
+                                return (y >= inizio.y + 17px || (y >= inizio.y && x >= inizio.x)) && (y < self.punto.y || (y < self.punto.y + 17px && x <= self.punto.x));
+                            }
+                        }
                         VerticalLayout {
                             alignment: end;
                             HorizontalLayout {
@@ -202,7 +246,10 @@ export component Conversazione inherits VerticalLayout {
     property <int> giu: Stato.giu;
     changed giu => { vista.attaccata = true; vista.chiesti = false; vista.in-fondo(); }
     property <string> quale: Stato.aperta;
-    changed quale => { vista.attaccata = true; vista.chiesti = false; vista.in-fondo(); campo.focus(); }
+    changed quale => { Stato.scelto = ""; vista.attaccata = true; vista.chiesti = false; vista.in-fondo(); campo.focus(); }
+    // chiuso un menu si puo' subito scrivere
+    property <string> menu: Stato.menu;
+    changed menu => { if self.menu == "" && Stato.inoltra == "" && !Stato.visore { campo.focus(); } }
     // IN TESTA
     Rectangle {
         height: 62px;
@@ -232,20 +279,27 @@ export component Conversazione inherits VerticalLayout {
         preferred-height: 0px;
         max-height: 100000px;
         vertical-stretch: 1;
+        // trascinando si sceglie il testo: si scorre con la rotella, o col dito
+        mouse-drag-pan-enabled: false;
         content-width: self.width;
         content-height: max(self.height, dentro.preferred-height);
         // in fondo si resta in fondo; leggendo piu' su non ci si muove; chiedendone di piu' vecchi resta fermo cio' che si legge
         property <bool> attaccata: true;
         property <bool> chiesti;
         property <length> dal-fondo;
-        function in-fondo() { self.content-y = min(0px, self.height - self.content-height); }
+        property <length> ferma;      // dove l'hanno lasciata la persona o i messaggi nuovi
+        function in-fondo() { self.content-y = min(0px, self.height - self.content-height); self.ferma = self.content-y; }
+        // il cursore, arrivando su un messaggio, lo porta tutto in vista: la chat torna dov'era
+        public function resta() { self.content-y = self.ferma; }
         function sistema() {
             if self.attaccata { self.in-fondo(); }
             else if self.chiesti { self.content-y = min(0px, self.height - self.content-height + self.dal-fondo); self.chiesti = false; }
+            self.ferma = self.content-y;
         }
         changed content-height => { self.sistema(); }
         changed height => { self.sistema(); }
         flicked => {
+            self.ferma = self.content-y;
             self.dal-fondo = self.content-height + self.content-y - self.height;
             self.attaccata = self.dal-fondo < 8px;
             if self.content-y > -40px && !self.attaccata && Stato.altri-vecchi && !self.chiesti { self.chiesti = true; Stato.piu-vecchi(); }
@@ -256,7 +310,11 @@ export component Conversazione inherits VerticalLayout {
             padding: 20px;
             spacing: 8px;
             alignment: end;
-            for messaggio in Stato.messaggi: Fumetto { m: messaggio; largo: vista.width - 40px; }
+            for messaggio in Stato.messaggi: Fumetto {
+                m: messaggio;
+                largo: vista.width - 40px;
+                ridai => { vista.resta(); campo.focus(); }
+            }
         }
     }
     // COSA SI STA FACENDO: rispondere, modificare, allegare
@@ -319,10 +377,12 @@ export component Conversazione inherits VerticalLayout {
                     selection-background-color: #ffffff40;
                     selection-foreground-color: Tema.bianco;
                     cursor-position-changed(p) => {
+                        Stato.scelto = "";
                         if p.y < -scorre.content-y { scorre.content-y = -p.y; }
                         else if p.y + 18px > scorre.height - scorre.content-y { scorre.content-y = scorre.height - p.y - 18px; }
                     }
                     key-pressed(t) => {
+                        if t.modifiers.control && t.text == "c" && Stato.scelto != "" { Stato.copia-scelto += 1; return accept; }
                         if t.text == Key.Return && !t.modifiers.shift { Stato.invia(self.text); return accept; }
                         return reject;
                     }

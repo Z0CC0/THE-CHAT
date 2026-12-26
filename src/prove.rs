@@ -1,5 +1,5 @@
 //! PROVE, senza mostrare la finestra: `--gesti "<ms>:<gesto>:<cosa>;…"`, l'ultimo e' `esci:`.
-//! clic:x,y  destro:x,y  rotella:x,y,quanto  tasti:testo  invio:  a-capo:  esc:  freccia:destra  allega:file  misura:1280x760  foto:file.png  esci:
+//! clic:x,y  doppio:x,y  premi:x,y  muovi:x,y  molla:x,y  scelto:nota (scrive chi ha il testo scelto)  ctrl:c  destro:x,y  rotella:x,y,quanto  tasti:testo  invio:  a-capo:  esc:  freccia:destra  allega:file  misura:1280x760  foto:file.png  esci:
 use std::time::Duration;
 
 use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -37,6 +37,21 @@ pub fn gesti(ui: &Principale, gesti: &str) {
                     f.dispatch_event(WindowEvent::PointerMoved { position });
                     f.dispatch_event(WindowEvent::PointerPressed { position, button });
                     f.dispatch_event(WindowEvent::PointerReleased { position, button });
+                }
+                ("doppio", [x, y]) => for _ in 0..2 {
+                    let (position, button) = (slint::LogicalPosition::new(*x, *y), PointerEventButton::Left);
+                    f.dispatch_event(WindowEvent::PointerPressed { position, button });
+                    f.dispatch_event(WindowEvent::PointerReleased { position, button });
+                },
+                ("premi", [x, y]) => { let position = slint::LogicalPosition::new(*x, *y); f.dispatch_event(WindowEvent::PointerMoved { position }); f.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left }) }
+                ("muovi", [x, y]) => f.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(*x, *y) }),
+                ("molla", [x, y]) => f.dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(*x, *y), button: PointerEventButton::Left }),
+                ("scelto", _) => { let s = ui.global::<crate::Stato>(); println!("{cosa}: scelto={:?} bozza={:?}", s.get_scelto().as_str(), s.get_bozza().as_str()) }
+                ("ctrl", _) => {
+                    let m: slint::SharedString = Key::Control.into();
+                    f.dispatch_event(WindowEvent::KeyPressed { text: m.clone() });
+                    tasto(cosa.as_str().into());
+                    f.dispatch_event(WindowEvent::KeyReleased { text: m });
                 }
                 ("destro", [x, y]) => {
                     let (position, button) = (slint::LogicalPosition::new(*x, *y), PointerEventButton::Right);

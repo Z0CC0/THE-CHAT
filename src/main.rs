@@ -5,11 +5,12 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-use slint::{ComponentHandle, ModelRc, SharedPixelBuffer, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedPixelBuffer, SharedString, VecModel};
 use the_chat::canale::{self, Muto};
 use the_chat::comandi::id_chat;
 use the_chat::json::{Object, Value};
@@ -52,6 +53,8 @@ struct Finestra {
     codice: String,
     voci: Vec<VoceChat>,
     messaggi: Vec<Messaggio>,
+    /// Le righe che la finestra mostra: si toccano una per una, cosi' un messaggio che arriva non toglie il testo scelto.
+    righe: Rc<VecModel<Messaggio>>,
     letti: i64,
     avvisi: u64,
     luogo: Luogo,
@@ -117,6 +120,20 @@ fn disegna_qr(testo: &str) -> Option<slint::Image> {
         *c = slint::Rgba8Pixel { r: v, g: v, b: v, a: 255 };
     }
     Some(slint::Image::from_rgba8(p))
+}
+
+/// Porta le righe a `nuove` toccando solo quelle cambiate, per id.
+fn aggiorna(righe: &VecModel<Messaggio>, nuove: &[Messaggio]) {
+    for (i, m) in nuove.iter().enumerate() {
+        match (i..righe.row_count()).find(|&j| righe.row_data(j).is_some_and(|r| r.id == m.id)) {
+            Some(j) => {
+                for _ in i..j { righe.remove(i); }
+                if righe.row_data(i).as_ref() != Some(m) { righe.set_row_data(i, m.clone()) }
+            }
+            None => righe.insert(i, m.clone()),
+        }
+    }
+    while righe.row_count() > nuove.len() { righe.remove(nuove.len()); }
 }
 
 impl Finestra {
@@ -261,7 +278,8 @@ impl Finestra {
                 s.set_aperta_foto(foto);
                 let m = self.messaggi_di(a, s.get_scarica_foto());
                 s.set_altri_vecchi(m.len() >= self.giro.quanti);
-                if m != self.messaggi || nuova { s.set_messaggi(ModelRc::new(VecModel::from(m.clone()))); self.messaggi = m }
+                if nuova { self.righe.set_vec(m.clone()); } else if m != self.messaggi { aggiorna(&self.righe, &m) }
+                self.messaggi = m;
                 s.set_aperta(questa);
                 s.set_aperta_gruppo(if self.giro.argomento != 0 { self.giro.chat.to_string().into() } else { "".into() });
                 // la bozza scritta altrove (dall'AI, dal telefono) entra nella casella se la persona non ci ha scritto altro
@@ -759,12 +777,14 @@ fn avverti(testo: &'static str) { let _ = slint::invoke_from_event_loop(move || 
 
 fn collega(ui: &Principale) {
     let (manda, sveglie) = mpsc::channel();
+    let righe = Rc::new(VecModel::default());
     F.set(Some(Finestra {
         ui: ui.as_weak(), sveglia: manda.clone(), giro: Giro::default(), vista: Object::new(), bozza_nota: String::new(), sopra: Sopra::Niente,
-        foto: HashMap::new(), codice: String::new(), voci: Vec::new(), messaggi: Vec::new(), letti: 0, avvisi: 0, luogo: Luogo::Chat, prima: Luogo::Chat, attesi: Vec::new(), gira: None, visore: 0, video: None,
+        foto: HashMap::new(), codice: String::new(), voci: Vec::new(), messaggi: Vec::new(), righe: righe.clone(), letti: 0, avvisi: 0, luogo: Luogo::Chat, prima: Luogo::Chat, attesi: Vec::new(), gira: None, visore: 0, video: None,
     }));
     let s = ui.global::<Stato>();
     s.set_versione(env!("CARGO_PKG_VERSION").into());
+    s.set_messaggi(righe.into());
     s.set_passo("attesa".into());
     s.set_passo_detto("Un momento…".into());
     s.on_chiudi(chiudi);

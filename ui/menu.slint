@@ -8,6 +8,7 @@ import { IconaAvanti, IconaIndietro } from "icone.slint";
 export component Tocco inherits TouchArea {
     callback destro(length, length);
     pointer-event(e) => {
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { Stato.scelto = ""; }
         if e.button == PointerEventButton.right && e.kind == PointerEventKind.down { root.destro(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y); }
     }
 }
@@ -93,7 +94,10 @@ export component MenuDestro inherits Rectangle {
                 if root.m.inoltrabile: Voce { scritta: "Inoltra…"; premuta => { Stato.menu = ""; Stato.inoltra-cerca(""); Stato.inoltra = root.m.id; } }
                 if root.m.mio && root.m.di-testo: Voce { scritta: "Modifica"; premuta => { root.fai("modifica"); } }
                 Voce { scritta: root.m.fissato ? "Non fissare più" : "Fissa"; premuta => { root.fai(root.m.fissato ? "non-fissare" : "fissa"); } }
-                if root.m.testo != "": Voce { scritta: "Copia"; premuta => { copia.text = root.m.testo; copia.select-all(); copia.copy(); Stato.menu = ""; } }
+                if root.m.testo != "": Voce { scritta: "Copia"; premuta => {
+                    if Stato.menu-scelto { Stato.copia-scelto += 1; } else { copia.text = root.m.testo; copia.select-all(); copia.copy(); }
+                    Stato.menu = "";
+                }  }
                 if root.m.file != "": Filo { }
                 if root.m.file != "": Voce { scritta: "Salva con nome…"; premuta => { root.fai("salva"); } }
                 if root.m.file != "": Voce { scritta: "Mostra nella cartella"; premuta => { root.fai("cartella"); } }

@@ -102,5 +102,6 @@ l'errore dice quante.
 - La finestra non chiede di continuo: `/attendi` risponde quando il modello cambia. Chi cambia il modello fuori da
   `applica` deve suonare la `campana`.
 - Dopo una modifica: `sh strumenti/costruisci.sh finta`, `cargo test`, `python prove\prova.py` (Telegram finto),
-  `python prove\ponte.py target\finta\wa-finta.exe` (il ponte da solo), `python prove\due.py` (i due insieme) e `python "..\THE COMMAND\conformance\check.py" .`.
+  `python prove\ponte.py target\finta\wa-finta.exe` (il ponte da solo), `python prove\due.py` (i due insieme), `python prove\scelta.py` (la
+  finestra: il testo scelto col mouse; usa gli appunti e poi li rimette) e `python "..\THE COMMAND\conformance\check.py" .`.
 - Una copia di prova e' un secondo motore: altra `THECHAT_PORT` e altra `THECHAT_DATA`. Mai prove sull'account vero.

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="versione" src="https://img.shields.io/badge/versione-0.1.0-ff1f1f?style=flat-square">
+  <img alt="versione" src="https://img.shields.io/badge/versione-0.1.1-ff1f1f?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-11-000?style=flat-square">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-15+-000?style=flat-square">
   <img alt="licenza" src="https://img.shields.io/badge/licenza-MIT-000?style=flat-square">
@@ -72,9 +72,9 @@ confronta con la tabella.
 
 Da [Releases](https://github.com/Z0CC0/THE-CHAT/releases/latest):
 
-- **`THE-CHAT-0.1.0-installa.exe`**: la mette in `%LOCALAPPDATA%\Programs\THE CHAT`, col collegamento sul desktop e nel
+- **`THE-CHAT-0.1.1-installa.exe`**: la mette in `%LOCALAPPDATA%\Programs\THE CHAT`, col collegamento sul desktop e nel
   menu Start. Non chiede permessi di amministratore.
-- **`THE-CHAT-0.1.0-portatile.zip`**: si estrae dove vuoi e si apre `THE CHAT.exe`.
+- **`THE-CHAT-0.1.1-portatile.zip`**: si estrae dove vuoi e si apre `THE CHAT.exe`.
 
 Gli eseguibili non sono firmati: al primo avvio Windows può mostrare un avviso.
 
@@ -120,6 +120,7 @@ sh strumenti/tdlib.sh /c/td          # una volta sola: compila TDLib
 sh strumenti/costruisci.sh finta     # l'app, più i servizi finti per le prove
 python prove/prova.py                # Telegram finto
 python prove/due.py                  # i due servizi insieme
+python prove/scelta.py               # il testo scelto col mouse, nella finestra
 python strumenti/pacco.py            # installatore e zip, in target/pacco
 ```
 

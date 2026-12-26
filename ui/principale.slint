@@ -38,6 +38,8 @@ export component Principale inherits Window {
     default-font-size: 14px;
     default-font-weight: 500;
 
+    // sotto a tutto: un clic dove non c'e' altro lascia il testo scelto
+    TouchArea { pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { Stato.scelto = ""; } } }
     VerticalLayout {
         Rectangle {
             height: 32px;
