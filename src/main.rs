@@ -859,7 +859,8 @@ fn chiudi() {
         let _ = canale::chiedi("POST", "/revisione", Some(Object::new().with("attiva", false).with("chat", 0i64)));
         if !resta { let _ = canale::chiedi("POST", "/spegni", Some(Object::new())); }
     }
-    let _ = slint::quit_event_loop();
+    // non basta chiedere al giro degli eventi di finire: se non lo fa, la finestra resta in memoria e non se ne apre un'altra
+    std::process::exit(0)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
