@@ -5,12 +5,13 @@
 <h1 align="center">THE CHAT</h1>
 
 <p align="center">
-  WhatsApp e Telegram in una sola finestra leggera, nativa per Windows.
+  WhatsApp e Telegram in una sola finestra leggera, nativa per Windows e per il Mac.
 </p>
 
 <p align="center">
   <img alt="versione" src="https://img.shields.io/badge/versione-0.1.0-ff1f1f?style=flat-square">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-11-000?style=flat-square">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-15+-000?style=flat-square">
   <img alt="licenza" src="https://img.shields.io/badge/licenza-MIT-000?style=flat-square">
 </p>
 
@@ -20,7 +21,7 @@
 
 ## Cos'è, e cosa non è
 
-L'ho fatta per me, per togliere dal PC le due app ufficiali e averne una sola, leggera.
+L'ho fatta per me, per togliere dal computer le due app ufficiali e averne una sola, leggera.
 
 **Non è una copia di WhatsApp o di Telegram.** Mancano diverse funzioni: alcune le ho lasciate fuori per tenerla
 leggera, altre perché non mi servivano. Se ti servono, le app ufficiali restano la scelta giusta.
@@ -31,7 +32,7 @@ leggera, altre perché non mi servivano. Se ti servono, le app ufficiali restano
 | Scrivere, rispondere, inoltrare, reagire, modificare, eliminare (per te o per tutti) | Registrare vocali |
 | Fissare messaggi e chat, archiviare, silenziare | Stati e canali di WhatsApp |
 | Foto, GIF, video e documenti; invio di file | Sticker disegnati: si vedono come testo |
-| Ricerca, bozze, spunte, avvisi di Windows | Voto nei sondaggi |
+| Ricerca, bozze, spunte, avvisi di sistema | Voto nei sondaggi |
 | Uscire da un gruppo, eliminare una chat | «Visualizza una volta»: si apre solo dal telefono |
 
 Si inoltra solo dentro lo stesso servizio. Di WhatsApp si vede la storia che manda il telefono, che può non essere completa.
@@ -63,6 +64,10 @@ Come leggerla:
 - è a riposo e con poche chat: scorrendo chat piene di foto i numeri salgono, per tutti;
 - le app ufficiali fanno più cose, e parte del loro peso viene da lì.
 
+Sul Mac (M5, macOS 27), il 26/12/2026, con i miei account collegati: 57 MB impegnati in tre processi, a due minuti dall'avvio e
+senza toccarla, col processore allo 0,0%; 50 MB su disco. È letta con `footprint` di macOS, che non conta come Windows: non si
+confronta con la tabella.
+
 ## Installarla
 
 Da [Releases](https://github.com/Z0CC0/THE-CHAT/releases/latest):
@@ -73,15 +78,21 @@ Da [Releases](https://github.com/Z0CC0/THE-CHAT/releases/latest):
 
 Gli eseguibili non sono firmati: al primo avvio Windows può mostrare un avviso.
 
+**Sul Mac** (Apple Silicon, macOS 15 o successivo) la finestra è nativa, in SwiftUI, con le stesse funzioni. Non c'è ancora un
+pacchetto da scaricare: si costruisce dal ramo [`macos`](https://github.com/Z0CC0/THE-CHAT/tree/macos), come spiegato in [Costruirla](#costruirla).
+
 **Telegram**: servono `api_id` e `api_hash`, gratis su [my.telegram.org](https://my.telegram.org); poi numero e codice.
 **WhatsApp**: si inquadra un codice QR dal telefono, come per WhatsApp Web.
 
-Per toglierla: esci dai due account dalle impostazioni, chiudi l'app, elimina la cartella e i collegamenti.
+Per toglierla: esci dai due account dalle impostazioni, chiudi l'app, elimina la cartella e i collegamenti. Sul Mac: esci dai
+due account, chiudi con Cmd+Q, elimina `THE CHAT.app`, la cartella `~/Library/Application Support/THE CHAT` e la voce
+«THE CHAT» in Accesso Portachiavi.
 
 ## I tuoi dati
 
-Restano sul PC, nella cartella `data` accanto al programma. Gli archivi delle chat sono cifrati, con le chiavi protette
-dal tuo account di Windows; foto e file scaricati no, e nemmeno
+Restano sul PC, nella cartella `data` accanto al programma; sul Mac in `~/Library/Application Support/THE CHAT`. Gli archivi
+delle chat sono cifrati, con le chiavi protette dal tuo account di Windows, o dal Portachiavi del Mac: le protegge da chi non
+entra col tuo account, non dai programmi che ci girano. Foto e file scaricati no, e nemmeno
 il registro delle azioni, che riporta i nomi delle chat ma non i messaggi. Nessun server mio, nessuna statistica: l'app
 parla solo con WhatsApp e Telegram.
 
@@ -102,7 +113,7 @@ sistemi di AI. I dettagli sono in [AGENTS.md](AGENTS.md).
 
 ## Costruirla
 
-Servono Rust, Go, Python e Visual Studio con CMake e vcpkg. Da Git Bash:
+**Windows.** Servono Rust, Go, Python e Visual Studio con CMake e vcpkg. Da Git Bash:
 
 ```
 sh strumenti/tdlib.sh /c/td          # una volta sola: compila TDLib
@@ -112,13 +123,27 @@ python prove/due.py                  # i due servizi insieme
 python strumenti/pacco.py            # installatore e zip, in target/pacco
 ```
 
-La finestra è in Rust con [Slint](https://slint.dev), Telegram passa da [TDLib](https://github.com/tdlib/td), WhatsApp da
-[whatsmeow](https://github.com/tulir/whatsmeow), in un processo a parte scritto in Go.
+**Mac.** Il codice sta nel ramo `macos`. Servono Xcode e [Homebrew](https://brew.sh):
+
+```
+git clone -b macos https://github.com/Z0CC0/THE-CHAT && cd THE-CHAT
+brew install rust go cmake openssl@3 python@3.13
+sh strumenti/tdlib-mac.sh /tmp/td    # una volta sola: compila TDLib, una ventina di minuti
+macos/costruisci.sh finta installa   # l'app in Applicazioni, più i servizi finti per le prove
+python3.13 prove/due.py                 # i due servizi insieme
+python3.13 prove/finestra.py            # la finestra, fuori dallo schermo
+```
+
+L'app costruita sul proprio Mac si apre con un clic. Non è autenticata da Apple: copiata su un altro, va sbloccata in
+Impostazioni di Sistema → Privacy e sicurezza.
+
+La finestra è in Rust con [Slint](https://slint.dev) su Windows e in SwiftUI sul Mac; il motore è lo stesso.
+Telegram passa da [TDLib](https://github.com/tdlib/td), WhatsApp da [whatsmeow](https://github.com/tulir/whatsmeow), in un processo a parte scritto in Go.
 
 ## Licenza
 
 Il codice è sotto licenza [MIT](LICENSE). Le librerie hanno ognuna la sua: i testi sono in `LICENZE-TERZI.txt`, dentro il
-pacchetto. In particolare `thechat-whatsapp.exe` contiene
+pacchetto. In particolare `thechat-whatsapp` contiene
 [libsignal](https://github.com/tulir/libsignal-protocol-go), che è GPL-3.0: quell'eseguibile si distribuisce secondo la GPL-3.0.
 
 WhatsApp e Telegram sono marchi dei rispettivi proprietari.
