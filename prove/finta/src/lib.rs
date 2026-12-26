@@ -1,0 +1,270 @@
+//! UN TELEGRAM FINTO, con le quattro funzioni di `td_json_client.h`: niente rete, persone inventate, tutto in memoria.
+//! `api_id` 1 entra subito; con un altro serve l'accesso intero (codice 12345, password «segreta»).
+//! Scrivendo «rispondimi» in una chat, arriva una risposta. Ogni richiesta finisce in `THECHAT_FINTA_LOG`.
+use std::collections::VecDeque;
+use std::ffi::{c_char, c_double, c_int, CStr, CString};
+use std::io::Write;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
+
+#[path = "../../../src/json.rs"]
+#[allow(dead_code)]
+mod json;
+use json::{Object, Value};
+
+struct M { id: i64, chat: i64, argomento: i64, da: i64, testo: String, data: i64, reazione: Option<String>, risponde: i64, fissato: bool }
+struct Mondo { coda: VecDeque<String>, messaggi: Vec<M>, prossimo: i64, svegliato: bool, api: i64, ordine: i64, archiviate: Vec<i64>, scaricati: Vec<i64>, letti: Vec<(i64, i64)> }
+static MONDO: Mutex<Mondo> = Mutex::new(Mondo { coda: VecDeque::new(), messaggi: Vec::new(), prossimo: 100 << 20, svegliato: false, api: 0, ordine: 1000, archiviate: Vec::new(), scaricati: Vec::new(), letti: Vec::new() });
+static SVEGLIA: Condvar = Condvar::new();
+const IO: i64 = 1;
+const PERSONE: [(i64, &str, &str); 5] = [(1, "Io", ""), (5, "Sara", "Esempio"), (6, "Paolo", "Finto"), (7, "Marta", "Prova"), (8, "Luca", "Archiviato")];
+const GRUPPO: i64 = -1000000000042;
+/// Un gruppo diviso in argomenti: (id, nome).
+const FORUM: i64 = -1000000000043;
+const ARGOMENTI: [(i64, &str); 3] = [(1, "Generale"), (2, "Compiti"), (3, "Gite")];
+const CHAT: [(i64, &str); 6] = [(GRUPPO, "Gruppo Prova"), (5, "Sara Esempio"), (6, "Paolo Finto"), (7, "Marta Prova"), (FORUM, "Gruppo Argomenti"), (8, "Luca Archiviato")];
+
+fn o(t: &str) -> Object { Object::new().with("@type", t) }
+fn n(r: &Object, k: &str) -> i64 { r.get(k).and_then(Value::as_integer).unwrap_or(0) }
+fn dentro<'a>(r: &'a Object, via: &[&str]) -> Option<&'a Value> {
+    let (ultimo, prima) = via.split_last()?;
+    prima.iter().try_fold(r, |r, k| r.get(k)?.as_object())?.get(ultimo)
+}
+fn testo(t: &str) -> Object { o("formattedText").with("text", t).with("entities", Vec::<Value>::new()) }
+/// Un file gia' scaricato, se la prova ne da' uno.
+fn foto() -> Option<Object> { std::env::var("THECHAT_FINTA_FOTO").ok().map(|p| o("file").with("id", 9i64).with("size", 1000i64).with("local", o("localFile").with("path", p).with("is_downloading_completed", true))) }
+/// L'immagine minuscola che Telegram mette dentro il messaggio.
+const MINI: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAZACgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCiq1Kq0KtSKtdzRzSgCrUqrQq1Kq1k0YygCrRUqrRWbRi4FFVqRVpq1KtdjR60oocq1Kq01akWsmYSihyrRT1orNoycUf/2Q==";
+fn mini() -> Object { o("minithumbnail").with("width", 40i64).with("height", 25i64).with("data", MINI) }
+fn adesso() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64 }
+
+/// Un file che si scarica quando lo si chiede; il 13 resta a meta'. La prova dice dov'e' con `THECHAT_FINTA_<nome>`.
+fn file(scaricati: &[i64], id: i64, nome: &str, byte: i64) -> Object {
+    let l = match std::env::var(format!("THECHAT_FINTA_{nome}")) {
+        Ok(p) if scaricati.contains(&id) => o("localFile").with("path", p).with("is_downloading_completed", true),
+        _ if id == 13 && scaricati.contains(&id) => o("localFile").with("path", "").with("is_downloading_active", true).with("downloaded_size", byte * 2 / 5),
+        _ => o("localFile").with("path", ""),
+    };
+    o("file").with("id", id).with("size", byte).with("local", l)
+}
+
+impl Mondo {
+    fn di(&mut self, x: Object) { self.coda.push_back(json::compact(&x.into())); SVEGLIA.notify_all() }
+    fn stato(&mut self, s: &str) { self.di(o("updateAuthorizationState").with("authorization_state", o(s).with("password_hint", "il solito"))) }
+    fn contenuto(&self, m: &M) -> Object {
+        let misure = |x: Object| x.with("width", 480i64).with("height", 270i64);
+        let ferma = || foto().map(|f| o("thumbnail").with("format", o("thumbnailFormatJpeg")).with("file", f));
+        match m.testo.as_str() {
+            // una foto che c'e' solo dopo averla chiesta
+            "Il mare" => o("messagePhoto").with("caption", testo(&m.testo)).with("photo", o("photo").with("minithumbnail", mini()).with("sizes", vec![o("photoSize").with("width", 800i64).with("height", 500i64).with("photo", file(&self.scaricati, 15, "MARE", 310_000))])),
+            "Il gatto" => o("messageAnimation").with("caption", testo("")).with("animation", misure(o("animation")).with("file_name", "gatto.mp4").with("thumbnail", ferma()).with("animation", file(&self.scaricati, 11, "GIF", 90_000))),
+            "Il programma della gita" => o("messageDocument").with("caption", testo(&m.testo)).with("document", o("document").with("file_name", "programma gita.pdf").with("document", file(&self.scaricati, 12, "DOC", 245_760))),
+            "Il backup" => o("messageDocument").with("caption", testo("")).with("document", o("document").with("file_name", "backup.zip").with("document", file(&self.scaricati, 13, "MAI", 52_428_800))),
+            "Il tramonto" => o("messageVideo").with("caption", testo(&m.testo)).with("video", misure(o("video")).with("file_name", "tramonto.mp4").with("minithumbnail", mini()).with("thumbnail", ferma()).with("video", file(&self.scaricati, 14, "GIF", 9_000_000))),
+            _ => match foto() { Some(f) if m.testo == "Il lago" => o("messagePhoto").with("caption", testo(&m.testo)).with("photo", o("photo").with("sizes", vec![o("photoSize").with("width", 800i64).with("height", 500i64).with("photo", f)])), _ => o("messageText").with("text", testo(&m.testo)) },
+        }
+    }
+    fn argomento(&self, (id, nome): (i64, &str)) -> Object {
+        let letti = self.letti.iter().rev().find(|x| x.0 == id).map_or(0, |x| x.1);
+        let suoi = || self.messaggi.iter().filter(|m| m.chat == FORUM && m.argomento == id);
+        o("forumTopic").with("info", o("forumTopicInfo").with("chat_id", FORUM).with("forum_topic_id", id).with("name", nome).with("is_general", id == 1)).with("last_message", suoi().last().map(|m| self.forma(m)))
+            .with("order", suoi().last().map_or(0, |m| m.id).to_string()).with("unread_count", suoi().filter(|m| m.da != IO && m.id > letti).count()).with("last_read_inbox_message_id", letti)
+            .with("notification_settings", o("chatNotificationSettings").with("use_default_mute_for", true))
+    }
+    fn forma(&self, m: &M) -> Object {
+        let r = o("message").with("id", m.id).with("chat_id", m.chat).with("sender_id", o("messageSenderUser").with("user_id", m.da)).with("is_outgoing", m.da == IO).with("date", m.data).with("is_pinned", m.fissato)
+            .with("content", self.contenuto(m));
+        let r = if m.argomento != 0 { r.with("topic_id", o("messageTopicForum").with("forum_topic_id", m.argomento)) } else { r };
+        let r = if m.risponde != 0 { r.with("reply_to", o("messageReplyToMessage").with("chat_id", m.chat).with("message_id", m.risponde)) } else { r };
+        match &m.reazione { None => r, Some(e) => r.with("interaction_info", o("messageInteractionInfo").with("reactions", o("messageReactions").with("reactions", vec![o("messageReaction").with("type", o("reactionTypeEmoji").with("emoji", e)).with("total_count", 1i64).with("is_chosen", true)]))) }
+    }
+    fn posizione(&self, chat: i64, ordine: i64, fissata: bool) -> Object { o("chatPosition").with("list", o(if self.archiviate.contains(&chat) { "chatListArchive" } else { "chatListMain" })).with("order", ordine.to_string()).with("is_pinned", fissata) }
+    fn sparisci(&mut self, chat: i64) { for l in ["chatListMain", "chatListArchive"] { self.di(o("updateChatPosition").with("chat_id", chat).with("position", o("chatPosition").with("list", o(l)).with("order", "0"))) } }
+    fn nuovo(&mut self, chat: i64, argomento: i64, da: i64, t: &str, data: i64, risponde: i64) -> i64 {
+        self.prossimo += 1 << 20;
+        self.messaggi.push(M { id: self.prossimo, chat, argomento, da, testo: t.into(), data, reazione: None, risponde, fissato: false });
+        self.prossimo
+    }
+    fn ultimo(&mut self, chat: i64) {
+        self.ordine += 1;
+        let u = self.messaggi.iter().rev().find(|m| m.chat == chat).map(|m| self.forma(m));
+        let p = self.posizione(chat, self.ordine, false);
+        self.di(o("updateChatLastMessage").with("chat_id", chat).with("last_message", u.map_or(Value::Null, Into::into)).with("positions", vec![p]));
+    }
+    fn dentro(&mut self) {
+        self.stato("authorizationStateReady");
+        self.di(o("updateConnectionState").with("state", o("connectionStateReady")));
+        self.di(o("updateOption").with("name", "my_id").with("value", o("optionValueInteger").with("value", "1")));
+        for (id, nome, cognome) in PERSONE {
+            let s = if id == 5 { o("userStatusOnline").with("expires", adesso() + 9999) } else { o("userStatusOffline").with("was_online", adesso() - 90000) };
+            self.di(o("updateUser").with("user", o("user").with("id", id).with("first_name", nome).with("last_name", cognome).with("status", s)));
+        }
+        self.di(o("updateSupergroup").with("supergroup", o("supergroup").with("id", 42i64).with("member_count", 4i64)));
+        self.di(o("updateSupergroup").with("supergroup", o("supergroup").with("id", 43i64).with("member_count", 12i64).with("is_forum", true)));
+        self.archiviate = vec![8];
+        for (i, (id, titolo)) in CHAT.into_iter().enumerate() {
+            let genere = if id < 0 { o("chatTypeSupergroup").with("supergroup_id", if id == FORUM { 43i64 } else { 42 }).with("is_channel", false) } else { o("chatTypePrivate").with("user_id", id) };
+            let p = self.posizione(id, 900 - i as i64, false);
+            self.di(o("updateNewChat").with("chat", o("chat").with("id", id).with("type", genere).with("title", titolo).with("photo", foto().filter(|_| id == 7).map_or(Value::Null, |f| o("chatPhotoInfo").with("small", f).into())).with("positions", vec![p]).with("unread_count", 0i64)
+                .with("notification_settings", o("chatNotificationSettings").with("use_default_mute_for", true))));
+        }
+        let d = adesso();
+        for (chat, da, t, fa) in [(7, 7, "Biglietti fatti", 90000), (7, 7, "Il lago", 89000), (6, 6, "Ho sistemato la bici", 7300), (6, 6, "Domenica giro?", 7200), (5, 1, "Ciao, hai finito?", 3700), (5, 5, "Sì! Mi passi l'indirizzo?", 3600),
+            (GRUPPO, 5, "Avete visto il programma di domani?", 900), (GRUPPO, 6, "Sì, si parte alle 9. Ci troviamo davanti alla stazione, poi facciamo colazione e prendiamo la strada del lago, che di domenica è più libera.", 600), (GRUPPO, 1, "Io porto la macchina", 300)] {
+            self.nuovo(chat, 0, da, t, d - fa, 0);
+        }
+        self.nuovo(8, 0, 8, "Ci sentiamo a gennaio", d - 900_000, 0);
+        for (argomento, da, t, fa) in [(1, 5, "Benvenuti", 95000), (3, 7, "Il gatto", 94000), (3, 7, "Il tramonto", 93500), (3, 5, "Il programma della gita", 93000), (3, 6, "Il backup", 92800), (2, 6, "Esercizi a pagina 40", 92000), (2, 5, "Li correggiamo domani", 91500)] {
+            self.nuovo(FORUM, argomento, da, t, d - fa, 0);
+        }
+        self.letti = vec![(1, self.prossimo), (3, self.prossimo)];
+        for (id, _) in CHAT.into_iter().rev() { self.ultimo(id) }
+        for (id, quanti) in [(5i64, 1), (6, 2), (FORUM, 2)] { self.di(o("updateChatReadInbox").with("chat_id", id).with("last_read_inbox_message_id", 0i64).with("unread_count", quanti as i64)) }
+        self.di(o("updateChatReadOutbox").with("chat_id", 5i64).with("last_read_outbox_message_id", self.prossimo));
+    }
+
+    fn rispondi(&mut self, r: &Object) -> Result<Object, (i64, &'static str)> {
+        let tipo = r.get("@type").and_then(Value::as_str).unwrap_or("").to_string();
+        let (chat, mid) = (n(r, "chat_id"), n(r, "message_id"));
+        let ok = || Ok(o("ok"));
+        let trovato = self.messaggi.iter().position(|m| m.chat == chat && m.id == mid);
+        let elenco = |v: Vec<Object>| Ok(o("messages").with("total_count", v.len()).with("messages", v));
+        match tipo.as_str() {
+            "setTdlibParameters" => { self.api = n(r, "api_id"); if self.api == 1 { self.dentro() } else { self.stato("authorizationStateWaitPhoneNumber") } ok() }
+            "setAuthenticationPhoneNumber" => if r.get("phone_number").and_then(Value::as_str).is_some_and(|x| x.starts_with('+')) { self.stato("authorizationStateWaitCode"); ok() } else { Err((400, "PHONE_NUMBER_INVALID")) },
+            "checkAuthenticationCode" => if r.get("code").and_then(Value::as_str) == Some("12345") { self.stato("authorizationStateWaitPassword"); ok() } else { Err((400, "PHONE_CODE_INVALID")) },
+            "checkAuthenticationPassword" => if r.get("password").and_then(Value::as_str) == Some("segreta") { self.dentro(); ok() } else { Err((400, "PASSWORD_HASH_INVALID")) },
+            "logOut" | "close" => { self.svegliato = false; self.stato("authorizationStateClosed"); ok() }
+            "getOption" => Ok(o("optionValueString").with("value", "finta")),
+            "loadChats" => Err((404, "Not Found")),
+            "getChatHistory" => {
+                let da = n(r, "from_message_id");
+                elenco(self.messaggi.iter().rev().filter(|m| m.chat == chat && (da == 0 || m.id < da)).take(n(r, "limit").min(3) as usize).map(|m| self.forma(m)).collect())
+            }
+            "getForumTopicHistory" => {
+                let da = n(r, "from_message_id");
+                elenco(self.messaggi.iter().rev().filter(|m| m.chat == chat && m.argomento == n(r, "forum_topic_id") && (da == 0 || m.id < da)).take(n(r, "limit").min(3) as usize).map(|m| self.forma(m)).collect())
+            }
+            // due per pagina, per provare che si chieda anche il resto
+            "getForumTopics" if chat == FORUM => {
+                let da = ARGOMENTI.iter().position(|a| a.0 == n(r, "offset_forum_topic_id")).map_or(0, |i| i + 1);
+                let v: Vec<_> = ARGOMENTI[da..].iter().take(2).map(|a| self.argomento(*a)).collect();
+                Ok(o("forumTopics").with("total_count", ARGOMENTI.len()).with("next_offset_forum_topic_id", ARGOMENTI.get(da + 1).map_or(0, |a| a.0)).with("topics", v))
+            }
+            "getForumTopic" => ARGOMENTI.iter().find(|a| chat == FORUM && a.0 == n(r, "forum_topic_id")).map(|a| self.argomento(*a)).ok_or((400, "Topic not found")),
+            "addChatToList" => {
+                self.archiviate.retain(|c| *c != chat);
+                if dentro(r, &["chat_list", "@type"]).and_then(Value::as_str) == Some("chatListArchive") { self.archiviate.push(chat) }
+                let altra = if self.archiviate.contains(&chat) { "chatListMain" } else { "chatListArchive" };
+                self.di(o("updateChatPosition").with("chat_id", chat).with("position", o("chatPosition").with("list", o(altra)).with("order", "0")));
+                self.ordine += 1;
+                let p = self.posizione(chat, self.ordine, false);
+                self.di(o("updateChatPosition").with("chat_id", chat).with("position", p)); ok()
+            }
+            "downloadFile" => {
+                let f = n(r, "file_id");
+                self.scaricati.push(f);
+                let nome = match f { 11 | 14 => "GIF", 12 => "DOC", 15 => "MARE", _ => "MAI" };
+                let f = file(&self.scaricati, f, nome, 90_000);
+                self.di(o("updateFile").with("file", f.clone())); Ok(f)
+            }
+            "getStorageStatisticsFast" => Ok(o("storageStatisticsFast").with("files_size", self.scaricati.len() as i64 * 1_500_000).with("file_count", self.scaricati.len()).with("database_size", 2_000_000i64)),
+            "optimizeStorage" => {
+                // chi e' escluso tiene i suoi; dei documenti (12, 13) si occupa solo chi li nomina
+                let tutti = r.get("file_types").and_then(Value::as_list).is_some_and(|v| v.iter().filter_map(Value::as_object).any(|t| t.get("@type").and_then(Value::as_str) == Some("fileTypeDocument")));
+                let salva = r.get("exclude_chat_ids").and_then(Value::as_list).and_then(|v| v.first()?.as_integer()).unwrap_or(0);
+                let via: Vec<i64> = self.scaricati.iter().copied().filter(|f| (tutti || ![12, 13].contains(f)) && salva != if *f == 15 { 7 } else { FORUM }).collect();
+                self.scaricati.retain(|f| !via.contains(f));
+                for f in via { let f = file(&self.scaricati, f, "MAI", 90_000); self.di(o("updateFile").with("file", f)) }
+                Ok(o("storageStatistics"))
+            }
+            "cancelDownloadFile" => { self.scaricati.retain(|f| *f != n(r, "file_id")); let f = file(&self.scaricati, n(r, "file_id"), "MAI", 90_000); self.di(o("updateFile").with("file", f)); ok() }
+            "searchChatMessages" | "searchMessages" => {
+                let q = r.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
+                elenco(self.messaggi.iter().rev().filter(|m| (tipo == "searchMessages" || m.chat == chat) && m.testo.to_lowercase().contains(&q)).map(|m| self.forma(m)).collect())
+            }
+            "getMessage" => trovato.map(|i| self.forma(&self.messaggi[i])).ok_or((404, "Not Found")),
+            "getMessageProperties" => Ok(o("messageProperties").with("can_be_forwarded", true).with("can_be_pinned", chat != GRUPPO).with("can_be_deleted_for_all_users", trovato.is_some_and(|i| self.messaggi[i].da == IO)).with("can_be_deleted_only_for_self", true)),
+            "getChat" => Ok(o("chat").with("id", chat).with("notification_settings", o("chatNotificationSettings").with("use_default_mute_for", true).with("sound_id", "77"))),
+            "sendMessage" => {
+                let t = dentro(r, &["input_message_content", "text", "text"]).or(dentro(r, &["input_message_content", "caption", "text"])).and_then(Value::as_str).unwrap_or("").to_string();
+                let argomento = dentro(r, &["topic_id", "forum_topic_id"]).and_then(Value::as_integer).unwrap_or(if chat == FORUM { 1 } else { 0 });
+                let id = self.nuovo(chat, argomento, IO, &t, adesso(), dentro(r, &["reply_to", "message_id"]).and_then(Value::as_integer).unwrap_or(0));
+                let m = self.forma(self.messaggi.last().unwrap());
+                self.di(o("updateNewMessage").with("message", m.clone()));
+                self.ultimo(chat);
+                self.di(o("updateChatDraftMessage").with("chat_id", chat).with("draft_message", Value::Null).with("positions", Vec::<Value>::new()));
+                if t == "rispondimi" {
+                    let chi = if chat < 0 { 6 } else { chat };
+                    self.nuovo(chat, argomento, chi, "Eccomi", adesso(), id);
+                    let m = self.forma(self.messaggi.last().unwrap());
+                    self.di(o("updateNewMessage").with("message", m));
+                    self.di(o("updateChatReadInbox").with("chat_id", chat).with("last_read_inbox_message_id", id).with("unread_count", 1i64));
+                    self.ultimo(chat);
+                }
+                Ok(m)
+            }
+            "editMessageText" => { let i = trovato.ok_or((400, "Message not found"))?; self.messaggi[i].testo = dentro(r, &["input_message_content", "text", "text"]).and_then(Value::as_str).unwrap_or("").into(); self.ultimo(chat); Ok(self.forma(&self.messaggi[i])) }
+            "addMessageReaction" | "removeMessageReaction" => {
+                let i = trovato.ok_or((400, "Message not found"))?;
+                self.messaggi[i].reazione = if tipo.starts_with("add") { dentro(r, &["reaction_type", "emoji"]).and_then(Value::as_str).map(str::to_string) } else { None };
+                self.di(o("updateMessageInteractionInfo").with("chat_id", chat).with("message_id", mid)); ok()
+            }
+            "deleteMessages" => { let ids: Vec<i64> = r.get("message_ids").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_integer).collect(); self.messaggi.retain(|m| !(m.chat == chat && ids.contains(&m.id))); self.di(o("updateDeleteMessages").with("chat_id", chat)); self.ultimo(chat); ok() }
+            "setChatDraftMessage" if r.get("topic_id").is_some() => { let a = dentro(r, &["topic_id", "forum_topic_id"]).cloned().unwrap_or(Value::Null); self.di(o("updateForumTopic").with("chat_id", chat).with("forum_topic_id", a).with("draft_message", r.get("draft_message").cloned().unwrap_or(Value::Null))); ok() }
+            "setChatDraftMessage" => { self.di(o("updateChatDraftMessage").with("chat_id", chat).with("draft_message", r.get("draft_message").cloned().unwrap_or(Value::Null)).with("positions", Vec::<Value>::new())); ok() }
+            "toggleChatIsPinned" => { self.ordine += 1; let si = matches!(r.get("is_pinned"), Some(Value::Bool(true))); let p = self.posizione(chat, self.ordine + if si { 1 << 40 } else { 0 }, si); self.di(o("updateChatPosition").with("chat_id", chat).with("position", p)); ok() }
+            "setChatNotificationSettings" => { self.di(o("updateChatNotificationSettings").with("chat_id", chat).with("notification_settings", r.get("notification_settings").cloned().unwrap_or(Value::Null))); ok() }
+            "viewMessages" => { let u = r.get("message_ids").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_integer).max().unwrap_or(0); if let Some(a) = self.messaggi.iter().find(|m| m.id == u).map(|m| m.argomento).filter(|a| *a != 0) { self.letti.push((a, u)); self.di(o("updateForumTopic").with("chat_id", chat).with("forum_topic_id", a).with("last_read_inbox_message_id", u)) } self.di(o("updateChatReadInbox").with("chat_id", chat).with("last_read_inbox_message_id", u).with("unread_count", 0i64)); ok() }
+            "toggleChatIsMarkedAsUnread" => { self.di(o("updateChatIsMarkedAsUnread").with("chat_id", chat).with("is_marked_as_unread", r.get("is_marked_as_unread").cloned().unwrap_or(Value::Null))); ok() }
+            "forwardMessages" => {
+                let id = r.get("message_ids").and_then(Value::as_list).and_then(|v| v.first()?.as_integer()).unwrap_or(0);
+                let t = self.messaggi.iter().find(|m| m.chat == n(r, "from_chat_id") && m.id == id).map(|m| m.testo.clone()).ok_or((400, "Message not found"))?;
+                self.nuovo(chat, 0, IO, &t, adesso(), 0);
+                let m = self.forma(self.messaggi.last().unwrap());
+                self.di(o("updateNewMessage").with("message", m.clone())); self.ultimo(chat); elenco(vec![m])
+            }
+            "pinChatMessage" | "unpinChatMessage" => {
+                let i = trovato.ok_or((400, "Message not found"))?;
+                self.messaggi[i].fissato = tipo == "pinChatMessage";
+                self.di(o("updateMessageIsPinned").with("chat_id", chat).with("message_id", mid).with("is_pinned", self.messaggi[i].fissato)); ok()
+            }
+            "leaveChat" if chat < 0 => { self.di(o("updateSupergroup").with("supergroup", o("supergroup").with("id", -1000000000000 - chat).with("member_count", 3i64).with("status", o("chatMemberStatusLeft")))); self.sparisci(chat); ok() }
+            "deleteChatHistory" if chat > 0 => { self.messaggi.retain(|m| m.chat != chat); self.sparisci(chat); ok() }
+            "openChat" | "closeChat" => ok(),
+            _ => Err((400, "richiesta che il Telegram finto non conosce")),
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn td_create_client_id() -> c_int { 1 }
+
+/// # Safety
+/// `testo` e' una stringa C valida, come per TDLib.
+#[no_mangle]
+pub unsafe extern "C" fn td_send(_cliente: c_int, richiesta: *const c_char) {
+    let t = unsafe { CStr::from_ptr(richiesta) }.to_string_lossy().into_owned();
+    let Ok(Value::Object(r)) = json::parse(&t) else { return };
+    let mut m = MONDO.lock().unwrap();
+    if let Some(f) = std::env::var_os("THECHAT_FINTA_LOG") { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) { let _ = writeln!(f, "{t}"); } }
+    if !m.svegliato { m.svegliato = true; m.stato("authorizationStateWaitTdlibParameters") }
+    let mut a = match m.rispondi(&r) { Ok(x) => x, Err((c, x)) => o("error").with("code", c).with("message", x) };
+    if let Some(e) = r.get("@extra") { a.set("@extra", e.clone()); m.di(a) }
+}
+
+#[no_mangle]
+pub extern "C" fn td_receive(attesa: c_double) -> *const c_char {
+    static ULTIMO: Mutex<Option<CString>> = Mutex::new(None);
+    let mut m = MONDO.lock().unwrap();
+    if m.coda.is_empty() { m = SVEGLIA.wait_timeout(m, Duration::from_secs_f64(attesa.min(1.0))).unwrap().0 }
+    let Some(t) = m.coda.pop_front() else { return std::ptr::null() };
+    let mut u = ULTIMO.lock().unwrap();
+    *u = CString::new(t).ok();
+    u.as_ref().map_or(std::ptr::null(), |x| x.as_ptr())
+}
+
+/// # Safety
+/// Come `td_send`.
+#[no_mangle]
+pub unsafe extern "C" fn td_execute(_richiesta: *const c_char) -> *const c_char { std::ptr::null() }

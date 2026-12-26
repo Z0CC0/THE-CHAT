@@ -1,0 +1,253 @@
+// LA BARRA LATERALE: nome, ingranaggio e freccia; i due servizi; la ricerca; le chat del servizio scelto.
+// Misure e colori della barra di THE QUANT.
+import { Tocco } from "menu.slint";
+import { Tema } from "tema.slint";
+import { Stato, VoceChat } from "stato.slint";
+import { Detto, Contatore, Tondo } from "comuni.slint";
+import { IconaIndietro, IconaAvanti, IconaArchivio, IconaFreccine, IconaImpostazioni, IconaWhatsApp, IconaTelegram } from "icone.slint";
+
+component TastoTesta inherits Rectangle {
+    in property <bool> attivo;
+    in property <string> detto;
+    callback premuto();
+    Detto { testo: root.detto; }
+    out property <color> colore: tocco.has-hover || self.attivo ? Tema.bianco : Tema.testo-spento;
+    width: 28px;
+    height: 24px;
+    border-radius: Tema.raggio-p;
+    background: tocco.has-hover || self.attivo ? Tema.velo-08 : transparent;
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuto(); } }
+    @children
+}
+
+component Ingranaggio inherits TastoTesta {
+    attivo: Stato.vista == "impostazioni";
+    detto: "Impostazioni";
+    premuto => { Stato.vista = Stato.vista == "impostazioni" ? "chat" : "impostazioni"; }
+    IconaImpostazioni { colore: root.colore; }
+}
+
+component Servizio inherits Rectangle {
+    in property <int> id;
+    in property <int> non-letti;
+    property <bool> attivo: Stato.servizio == self.id;
+    property <color> colore: self.attivo || tocco.has-hover ? Tema.bianco : Tema.testo-fioco;
+    horizontal-stretch: 1;
+    height: Stato.barra-ridotta ? (self.non-letti > 0 ? 57px : 42px) : 44px;
+    border-width: 1px;
+    border-radius: Tema.raggio-m;
+    border-color: self.attivo || tocco.has-hover ? Tema.filo : Tema.filo-fioco;
+    background: self.attivo ? Tema.velo-10 : tocco.has-hover ? Tema.velo-04 : transparent;
+    animate border-color, background { duration: Tema.durata; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { Stato.scegli-servizio(root.id); } }
+    Detto { testo: root.id == 0 ? "WhatsApp" : "Telegram"; }
+    property <length> insieme: self.non-letti > 0 ? (Stato.barra-ridotta ? 43px : 31px + conto.width) : 22px;
+    if root.id == 0: IconaWhatsApp {
+        colore: root.colore;
+        x: Stato.barra-ridotta ? (parent.width - self.width) / 2 : (parent.width - root.insieme) / 2;
+        y: Stato.barra-ridotta ? (parent.height - root.insieme) / 2 : (parent.height - self.height) / 2;
+    }
+    if root.id == 1: IconaTelegram {
+        colore: root.colore;
+        x: Stato.barra-ridotta ? (parent.width - self.width) / 2 : (parent.width - root.insieme) / 2;
+        y: Stato.barra-ridotta ? (parent.height - root.insieme) / 2 : (parent.height - self.height) / 2;
+    }
+    conto := Contatore {
+        visible: root.non-letti > 0;
+        numero: root.non-letti;
+        x: Stato.barra-ridotta ? (parent.width - self.width) / 2 : (parent.width - root.insieme) / 2 + 31px;
+        y: Stato.barra-ridotta ? (parent.height - root.insieme) / 2 + 25px : (parent.height - self.height) / 2;
+    }
+}
+
+component RigaChat inherits Rectangle {
+    in property <VoceChat> voce;
+    property <bool> attiva: Stato.aperta == self.voce.id || (self.voce.gruppo && Stato.aperta-gruppo == self.voce.id);
+    height: Stato.barra-ridotta ? 50px : 56px;
+    border-width: 1px;
+    border-radius: Tema.raggio-m;
+    border-color: self.attiva ? Tema.filo : transparent;
+    background: self.attiva ? Tema.velo-10 : tocco.has-hover ? Tema.velo-04 : transparent;
+    tocco := Tocco {
+        mouse-cursor: pointer;
+        clicked => { Stato.vista = "chat"; Stato.apri(root.voce.id); }
+        destro(x, y) => { Stato.menu-chat = root.voce; Stato.menu-x = x; Stato.menu-y = y; Stato.menu = "chat"; }
+    }
+    Tondo {
+        iniziali: root.voce.iniziali;
+        ha-foto: root.voce.ha-foto;
+        foto: root.voce.foto;
+        x: Stato.barra-ridotta ? (parent.width - self.width) / 2 : 9px;
+    }
+    if Stato.barra-ridotta: Rectangle {
+        Detto { testo: root.voce.nome; }
+        if root.voce.non-letti > 0: Contatore { numero: root.voce.non-letti; x: parent.width - self.width - 4px; y: 3px; }
+    }
+    if !Stato.barra-ridotta: HorizontalLayout {
+        padding-left: 55px;
+        padding-right: 9px;
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                height: 18px;
+                spacing: 6px;
+                Text { horizontal-stretch: 1; text: root.voce.nome; color: Tema.testo; font-size: 13px; font-weight: 700; overflow: elide; vertical-alignment: center; }
+                if root.voce.fissata || root.voce.silenziata: Text { text: root.voce.silenziata ? "muta" : "fissa"; color: Tema.testo-spento; font-size: 10.5px; vertical-alignment: center; }
+                if root.voce.gruppo: Rectangle { width: 9px; IconaAvanti { x: -2px; misura: 13px; colore: Tema.testo-fioco; } }
+                Text { text: root.voce.ora; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+            }
+            HorizontalLayout {
+                height: 19px;
+                spacing: 6px;
+                if root.voce.bozza: Text { text: "Bozza:"; color: Tema.rosso-errore; font-size: 12px; vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: root.voce.ultimo; color: Tema.testo-fioco; font-size: 12px; overflow: elide; vertical-alignment: center; }
+                if root.voce.non-letti > 0: Contatore { numero: root.voce.non-letti; }
+            }
+        }
+    }
+}
+
+/// Una riga che porta altrove: alle archiviate, o indietro.
+component RigaVai inherits Rectangle {
+    in property <string> scritta;
+    in property <int> non-letti;
+    in property <bool> indietro;
+    callback premuto();
+    height: 40px;
+    border-radius: Tema.raggio-m;
+    background: tocco.has-hover ? Tema.velo-04 : transparent;
+    property <color> colore: tocco.has-hover ? Tema.bianco : Tema.testo-fioco;
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuto(); } }
+    if Stato.barra-ridotta: Detto { testo: root.scritta; }
+    if root.indietro: IconaIndietro { x: Stato.barra-ridotta ? (parent.width - self.width) / 2 : 19px; misura: 18px; colore: root.colore; }
+    if !root.indietro: IconaArchivio { x: Stato.barra-ridotta ? (parent.width - self.width) / 2 : 18px; colore: root.colore; }
+    if !Stato.barra-ridotta: HorizontalLayout {
+        padding-left: 55px;
+        padding-right: 9px;
+        spacing: 6px;
+        Text { horizontal-stretch: 1; text: root.scritta; color: root.indietro ? Tema.testo : root.colore; font-size: 13px; font-weight: 700; overflow: elide; vertical-alignment: center; }
+        if root.non-letti > 0: VerticalLayout { alignment: center; Text { text: root.non-letti; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px; font-weight: 600; } }
+    }
+}
+
+export component Laterale inherits Rectangle {
+    property <bool> ridotta: Stato.barra-ridotta;
+    width: self.ridotta ? 86px : 266px;
+    border-width: 1px;
+    border-color: Tema.filo;
+    border-radius: Tema.raggio-g;
+    clip: true;
+    animate width { duration: Tema.durata; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+
+    VerticalLayout {
+        padding-top: 13px;
+        padding-bottom: 13px;
+        padding-left: root.ridotta ? 9px : 13px;
+        padding-right: root.ridotta ? 9px : 13px;
+
+        // IN TESTA: il nome, l'ingranaggio e la freccina
+        if !root.ridotta: HorizontalLayout {
+            height: 30px;
+            padding-left: 2px;
+            padding-right: 2px;
+            padding-top: 2px;
+            spacing: 4px;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                Text { text: "THE "; color: Tema.bianco; font-size: 24px; font-weight: 800; letter-spacing: -0.48px; vertical-alignment: center; }
+                Text { text: "CHAT"; color: Tema.rosso; font-size: 24px; font-weight: 800; letter-spacing: -0.48px; vertical-alignment: center; }
+            }
+            VerticalLayout { alignment: center; Ingranaggio { } }
+            VerticalLayout {
+                alignment: center;
+                stringi := TastoTesta {
+                    detto: "Riduci la barra";
+                    // la ricerca sparisce con la barra: non deve restare a nascondere le chat
+                    premuto => { Stato.barra-ridotta = true; Stato.cercato = ""; Stato.cerca(""); }
+                    IconaFreccine { colore: stringi.colore; }
+                }
+            }
+        }
+        if root.ridotta: VerticalLayout {
+            height: 83px;
+            spacing: 6px;
+            alignment: start;
+            Text { text: "C"; color: Tema.rosso; font-size: 20px; font-weight: 800; letter-spacing: -0.4px; horizontal-alignment: center; height: 23px; }
+            HorizontalLayout { alignment: center; Ingranaggio { } }
+            HorizontalLayout {
+                alignment: center;
+                allarga := TastoTesta {
+                    detto: "Allarga la barra";
+                    premuto => { Stato.barra-ridotta = false; }
+                    IconaFreccine { colore: allarga.colore; verso-destra: true; }
+                }
+            }
+        }
+        Rectangle { height: 10px; }
+
+        // I DUE SERVIZI
+        if !root.ridotta: HorizontalLayout {
+            spacing: 8px;
+            Servizio { id: 0; non-letti: Stato.non-letti-whatsapp; }
+            Servizio { id: 1; non-letti: Stato.non-letti-telegram; }
+        }
+        if root.ridotta: VerticalLayout {
+            spacing: 8px;
+            Servizio { id: 0; non-letti: Stato.non-letti-whatsapp; }
+            Servizio { id: 1; non-letti: Stato.non-letti-telegram; }
+        }
+        Rectangle { height: 10px; }
+
+        // LA RICERCA
+        if !root.ridotta: VerticalLayout {
+            padding-bottom: 8px;
+            Rectangle {
+                height: 34px;
+                border-width: 1px;
+                border-radius: Tema.raggio;
+                border-color: campo.has-focus ? Tema.filo : Tema.filo-pillola;
+                HorizontalLayout {
+                    padding-left: 11px;
+                    padding-right: 11px;
+                    campo := TextInput {
+                        text <=> Stato.cercato;
+                        color: Tema.testo;
+                        font-size: 12.5px;
+                        vertical-alignment: center;
+                        selection-background-color: #ffffff40;
+                        selection-foreground-color: Tema.bianco;
+                        edited => { Stato.cerca(self.text); }
+                        key-pressed(t) => {
+                            if t.text == Key.Escape { Stato.cercato = ""; Stato.cerca(""); return accept; }
+                            return reject;
+                        }
+                    }
+                }
+                if Stato.cercato == "": Text { x: 11px; text: "Cerca"; color: Tema.testo-spento; font-size: 12.5px; vertical-alignment: center; }
+            }
+        }
+
+        // DOVE SI E': le archiviate o un gruppo, con la via per tornare
+        if Stato.luogo != "": RigaVai { indietro: true; scritta: Stato.luogo; premuto => { Stato.indietro(); } }
+
+        // LE CHAT
+        elenco := Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            VerticalLayout {
+                alignment: start;
+                spacing: 3px;
+                if Stato.archiviate > 0: RigaVai { scritta: "Archiviate"; non-letti: Stato.archiviate-non-letti; premuto => { Stato.apri-archivio(); } }
+                for v in Stato.chat: RigaChat { voce: v; }
+                if Stato.chat.length == 0: Text { text: Stato.barra-ridotta ? "—" : Stato.passo != "" ? (Stato.servizio == 0 ? "WhatsApp" : "Telegram") + " non è collegato" : Stato.elenco-vuoto; color: Tema.testo-spento; font-size: 12px; horizontal-alignment: center; min-height: 40px; vertical-alignment: center; wrap: word-wrap; }
+            }
+        }
+
+        // IN FONDO: la versione
+        Rectangle { height: 10px; }
+        Rectangle { height: 1px; background: Tema.filo-fioco; }
+        Rectangle { height: 12px; }
+        Text { text: Stato.senza-rete ? (Stato.barra-ridotta ? "off" : (Stato.servizio == 0 ? "WhatsApp" : "Telegram") + ": senza rete") : "v" + Stato.versione; color: Stato.senza-rete ? Tema.rosso-errore : Tema.testo-spento; font-family: Tema.mono; font-size: 11px; font-weight: 600; horizontal-alignment: root.ridotta ? center : left; }
+    }
+}

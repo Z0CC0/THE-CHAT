@@ -1,0 +1,5 @@
+# CONTROL FLOW GUARD: prima di ogni salto indiretto Windows controlla che la destinazione sia l'inizio di una funzione.
+# Copre il codice compilato qui; non la libreria standard di Rust e Skia, che arrivano gia' compilate.
+# Se nell'ambiente c'e' RUSTFLAGS, cargo usa quella al posto di queste opzioni.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "control-flow-guard"]

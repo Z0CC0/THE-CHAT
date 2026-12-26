@@ -1,0 +1,173 @@
+// IL MENU DEL TASTO DESTRO, disegnato da noi: quello di Windows non segue l'aspetto dell'app. E la scelta di a chi inoltrare.
+import { Tema } from "tema.slint";
+import { Stato, VoceChat, Messaggio } from "stato.slint";
+import { Tondo, Campo } from "comuni.slint";
+import { IconaAvanti, IconaIndietro } from "icone.slint";
+
+/// Un'area che si clicca come prima, e col destro apre il menu.
+export component Tocco inherits TouchArea {
+    callback destro(length, length);
+    pointer-event(e) => {
+        if e.button == PointerEventButton.right && e.kind == PointerEventKind.down { root.destro(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y); }
+    }
+}
+
+component Voce inherits Rectangle {
+    in property <string> scritta;
+    in property <bool> rossa;
+    in property <bool> avanti;        // apre altre voci
+    in property <bool> indietro;
+    callback premuta();
+    height: 32px;
+    border-radius: Tema.raggio;
+    background: tocco.pressed ? Tema.velo-14 : tocco.has-hover ? Tema.velo-10 : transparent;
+    if root.indietro: IconaIndietro { x: 5px; misura: 16px; colore: Tema.testo-fioco; }
+    Text {
+        x: root.indietro ? 26px : 11px;
+        width: parent.width - self.x - (root.avanti ? 26px : 11px);
+        height: 100%;
+        text: root.scritta;
+        color: root.rossa ? Tema.rosso-errore : Tema.testo;
+        font-size: 13px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.avanti: IconaAvanti { x: parent.width - 23px; misura: 15px; colore: Tema.testo-fioco; }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuta(); } }
+    accessible-role: button;
+    accessible-label: root.scritta;
+}
+
+component Filo inherits Rectangle {
+    height: 9px;
+    Rectangle { x: 11px; width: parent.width - 22px; height: 1px; background: Tema.filo-fioco; }
+}
+
+export component MenuDestro inherits Rectangle {
+    property <Messaggio> m: Stato.menu-messaggio;
+    property <VoceChat> c: Stato.menu-chat;
+    property <string> pagina;         // elimina | sicuro | ""
+    function fai(cosa: string) { Stato.menu = ""; Stato.su-messaggio(root.m.id, cosa); }
+    function chat(cosa: string, v: bool) { Stato.menu = ""; Stato.su-chat(root.c.id, cosa, v); }
+
+    TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { Stato.menu = ""; } } scroll-event(e) => { Stato.menu = ""; accept } }
+    fuoco := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(t) => { if t.text == Key.Escape { Stato.menu = ""; } accept }
+    }
+    init => { fuoco.focus(); }
+    copia := TextInput { visible: false; width: 0px; height: 0px; }
+
+    carta := Rectangle {
+        // sempre tutta dentro la finestra
+        x: max(8px, min(Stato.menu-x, root.width - self.width - 8px));
+        y: max(8px, min(Stato.menu-y, root.height - self.height - 8px));
+        width: 236px;
+        height: voci.preferred-height;
+        border-width: 1px;
+        border-color: Tema.filo-scatola;
+        border-radius: Tema.raggio-m;
+        background: #0d0d0f;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: #000000c0;
+        TouchArea { }
+        voci := VerticalLayout {
+            padding: 5px;
+            if Stato.menu == "messaggio" && root.pagina == "": VerticalLayout {
+                HorizontalLayout {
+                    height: 38px;
+                    padding-left: 3px;
+                    padding-right: 3px;
+                    for e in ["👍", "❤", "😁", "😢", "🔥", "👏"]: Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Tema.raggio;
+                        background: sopra.has-hover ? Tema.velo-14 : transparent;
+                        Text { text: e == "❤" ? "❤\u{fe0f}" : e; font-family: "Segoe UI Emoji"; font-size: 17px; }
+                        sopra := TouchArea { mouse-cursor: pointer; clicked => { root.fai("reagisci " + e); } }
+                    }
+                }
+                if root.m.mia-reazione: Voce { scritta: "Togli la reazione"; premuta => { root.fai("togli-reazione"); } }
+                Filo { }
+                Voce { scritta: "Rispondi"; premuta => { root.fai("rispondi"); } }
+                if root.m.inoltrabile: Voce { scritta: "Inoltra…"; premuta => { Stato.menu = ""; Stato.inoltra-cerca(""); Stato.inoltra = root.m.id; } }
+                if root.m.mio && root.m.di-testo: Voce { scritta: "Modifica"; premuta => { root.fai("modifica"); } }
+                Voce { scritta: root.m.fissato ? "Non fissare più" : "Fissa"; premuta => { root.fai(root.m.fissato ? "non-fissare" : "fissa"); } }
+                if root.m.testo != "": Voce { scritta: "Copia"; premuta => { copia.text = root.m.testo; copia.select-all(); copia.copy(); Stato.menu = ""; } }
+                if root.m.file != "": Filo { }
+                if root.m.file != "": Voce { scritta: "Salva con nome…"; premuta => { root.fai("salva"); } }
+                if root.m.file != "": Voce { scritta: "Mostra nella cartella"; premuta => { root.fai("cartella"); } }
+                if root.m.file != "": Voce { scritta: "Apri con Windows"; premuta => { root.fai("apri-fuori"); } }
+                Filo { }
+                Voce { scritta: "Elimina"; rossa: true; avanti: true; premuta => { root.pagina = "elimina"; } }
+            }
+            if Stato.menu == "messaggio" && root.pagina == "elimina": VerticalLayout {
+                Voce { scritta: "Elimina"; indietro: true; premuta => { root.pagina = ""; } }
+                Filo { }
+                Voce { scritta: "Solo per me"; rossa: true; premuta => { root.fai("elimina"); } }
+                if root.m.per-tutti: Voce { scritta: "Per tutti"; rossa: true; premuta => { root.fai("elimina-per-tutti"); } }
+            }
+            if Stato.menu == "chat" && root.pagina == "": VerticalLayout {
+                if root.c.argomento: Voce { scritta: "Segna come letto"; premuta => { root.chat("segna", true); } }
+                if !root.c.argomento: VerticalLayout {
+                    Voce { scritta: root.c.archiviata ? "Togli dalle archiviate" : "Archivia"; premuta => { root.chat("archivia", !root.c.archiviata); } }
+                    Voce { scritta: root.c.fissata ? "Togli dalla cima" : "Fissa in cima"; premuta => { root.chat("fissa", !root.c.fissata); } }
+                    Voce { scritta: root.c.silenziata ? "Attiva le notifiche" : "Silenzia"; premuta => { root.chat("silenzia", !root.c.silenziata); } }
+                    Voce { scritta: root.c.non-letti > 0 ? "Segna come letta" : "Segna da leggere"; premuta => { root.chat("segna", root.c.non-letti > 0); } }
+                    Filo { }
+                    Voce { scritta: root.c.si-lascia ? (root.c.canale ? "Esci dal canale" : "Esci dal gruppo") : "Elimina la chat"; rossa: true; avanti: true; premuta => { root.pagina = "sicuro"; } }
+                }
+            }
+            // non si torna indietro: si chiede due volte
+            if Stato.menu == "chat" && root.pagina == "sicuro": VerticalLayout {
+                Voce { scritta: "Annulla"; indietro: true; premuta => { root.pagina = ""; } }
+                VerticalLayout {
+                    padding: 11px;
+                    padding-top: 3px;
+                    Text { text: root.c.si-lascia ? "Gli altri vedono l'uscita. Per rientrare può servire un invito." : "I messaggi spariscono per te, anche dal telefono. All'altra persona restano."; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+                }
+                Voce { scritta: root.c.si-lascia ? "Esci da «" + root.c.nome + "»" : "Elimina «" + root.c.nome + "»"; rossa: true; premuta => { root.chat(root.c.si-lascia ? "esci" : "elimina", true); } }
+            }
+        }
+    }
+}
+
+export component Inoltra inherits Rectangle {
+    background: #000000b0;
+    function via() { Stato.inoltra = ""; }
+    TouchArea { clicked => { root.via(); } scroll-event(e) => { accept } }
+    Rectangle {
+        width: 380px;
+        height: min(520px, root.height - 80px);
+        border-width: 1px;
+        border-color: Tema.filo-scatola;
+        border-radius: Tema.raggio-g;
+        background: #0d0d0f;
+        TouchArea { }
+        FocusScope {
+            capture-key-pressed(t) => { if t.text == Key.Escape { root.via(); return accept; } reject }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                Text { text: "INOLTRA A"; color: Tema.testo; font-size: 15px; font-weight: 800; }
+                cerca := Campo { segnaposto: "Cerca"; cambiato(t) => { Stato.inoltra-cerca(t); } init => { self.prendi(); } }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: elenco.preferred-height;
+                    elenco := VerticalLayout {
+                        alignment: start;
+                        for v in Stato.inoltra-chat: Rectangle {
+                            height: 50px;
+                            border-radius: Tema.raggio-m;
+                            background: sopra.has-hover ? Tema.velo-10 : transparent;
+                            Tondo { x: 8px; iniziali: v.iniziali; ha-foto: v.ha-foto; foto: v.foto; }
+                            Text { x: 56px; width: parent.width - 66px; height: 100%; text: v.nome; color: Tema.testo; font-size: 13px; font-weight: 700; overflow: elide; vertical-alignment: center; }
+                            sopra := TouchArea { mouse-cursor: pointer; clicked => { Stato.inoltra-a(v.id); } }
+                        }
+                        if Stato.inoltra-chat.length == 0: Text { text: "Nessuna chat"; color: Tema.testo-spento; font-size: 13px; horizontal-alignment: center; }
+                    }
+                }
+            }
+        }
+    }
+}

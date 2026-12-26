@@ -1,0 +1,47 @@
+[package]
+name = "the-chat"
+version = "0.1.0"
+description = "THE CHAT, WhatsApp e Telegram in una finestra nativa di Windows (Slint)"
+license = "MIT"
+edition = "2021"
+publish = false
+
+[lib]
+name = "the_chat"
+path = "src/lib.rs"
+
+[[bin]]
+name = "the-chat"
+path = "src/main.rs"
+
+# il motore: lo avviano la finestra e thechat-engine.cmd
+[[bin]]
+name = "thechat-engine"
+path = "src/bin/motore.rs"
+
+# il terminale: lo avviano thechat.cmd e thechat.sh
+[[bin]]
+name = "thechat"
+path = "src/bin/terminale.rs"
+
+[dependencies]
+windows-core = "0.62"
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "renderer-software", "raw-window-handle-06"] }
+png = "0.17"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+raw-window-handle = "0.6"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_Media_MediaFoundation", "Win32_Security_Cryptography", "Win32_System_LibraryLoader", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+qrcodegen = "1.8.0"
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+# il motore risponde anche dopo un guasto di una richiesta: serve lo srotolamento
+panic = "unwind"

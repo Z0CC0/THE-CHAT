@@ -1,0 +1,94 @@
+// THE CHAT — la finestra nativa di Windows, con la cornice di THE QUANT.
+import { Tema } from "tema.slint";
+import { Stato, VoceChat, Messaggio } from "stato.slint";
+import { Laterale } from "laterale.slint";
+import { Conversazione, Visore } from "conversazione.slint";
+import { Accesso } from "accesso.slint";
+import { MenuDestro, Inoltra } from "menu.slint";
+import { Impostazioni } from "impostazioni.slint";
+
+export { Stato, VoceChat, Messaggio, Tema }
+
+component TastoFinestra inherits Rectangle {
+    in property <image> segno;
+    in property <bool> rosso;
+    callback premuto();
+    width: 46px;
+    height: 32px;
+    Rectangle {
+        x: 1px;
+        width: parent.width - 1px;
+        background: tocco.pressed ? (root.rosso ? #8a0a15 : #434343) : tocco.has-hover ? (root.rosso ? #e81123 : #222222) : transparent;
+    }
+    Image { source: root.segno; width: 10px; height: 10px; image-rendering: pixelated; }
+    tocco := TouchArea { clicked => { root.premuto(); } }
+}
+
+export component Principale inherits Window {
+    title: "THE CHAT";
+    icon: @image-url("immagini/icona.png");
+    background: Tema.nero;
+    no-frame: true;
+    resize-border-width: 5px;
+    min-width: 900px;
+    min-height: 600px;
+    preferred-width: 1280px;
+    preferred-height: 760px;
+    default-font-family: Tema.carattere;
+    default-font-size: 14px;
+    default-font-weight: 500;
+
+    VerticalLayout {
+        Rectangle {
+            height: 32px;
+            WindowMoveArea { }
+            HorizontalLayout {
+                alignment: end;
+                TastoFinestra { segno: @image-url("immagini/tasto-riduci.png"); premuto => { root.minimized = true; } }
+                TastoFinestra { segno: root.maximized ? @image-url("immagini/tasto-ripristina.png") : @image-url("immagini/tasto-allarga.png"); premuto => { root.maximized = !root.maximized; } }
+                TastoFinestra { segno: @image-url("immagini/tasto-chiudi.png"); rosso: true; premuto => { Stato.chiudi(); } }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 2px;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 16px;
+            spacing: 14px;
+            Laterale { }
+            Rectangle {
+                horizontal-stretch: 1;
+                border-width: 1px;
+                border-color: Tema.filo;
+                border-radius: Tema.raggio-g;
+                Rectangle {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    border-radius: Tema.raggio-g - 1px;
+                    clip: true;
+                    if Stato.vista == "chat" && Stato.aperta != "": Conversazione { width: 100%; height: 100%; }
+                    if Stato.vista == "chat" && Stato.aperta != "" && Stato.visore: Visore { width: 100%; height: 100%; }
+                    if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo != "": Accesso { }
+                    if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo == "": Text { text: "Scegli una chat"; color: Tema.testo-spento; font-size: 14px; }
+                    if Stato.vista == "impostazioni": Impostazioni { }
+                    property <string> guardata: Stato.vista;
+                    changed guardata => { Stato.sguardo(); }
+                    if Stato.avviso != "": Rectangle {
+                        y: parent.height - self.height - 90px;
+                        width: min(parent.width - 40px, errore.preferred-width + 32px);
+                        height: errore.preferred-height + 20px;
+                        border-width: 1px;
+                        border-color: Tema.rosso-errore;
+                        border-radius: Tema.raggio;
+                        background: #1c1c1e;
+                        errore := Text { width: parent.width - 32px; text: Stato.avviso; color: Tema.testo; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
+                    }
+                }
+            }
+        }
+    }
+    if Stato.inoltra != "": Inoltra { width: 100%; height: 100%; }
+    if Stato.menu != "": MenuDestro { width: 100%; height: 100%; }
+}

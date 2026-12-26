@@ -1,0 +1,884 @@
+// THE CHAT — la finestra nativa di Windows (Slint). Disegna cio' che le dice il motore (`thechat-engine`), e gli manda
+// gli stessi comandi del terminale. Con Telegram non parla mai lei.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::Duration;
+
+use slint::{ComponentHandle, ModelRc, SharedPixelBuffer, SharedString, VecModel};
+use the_chat::canale::{self, Muto};
+use the_chat::comandi::id_chat;
+use the_chat::json::{Object, Value};
+use the_chat::telegram::{servizio_di, NOMI, TELEGRAM, WHATSAPP};
+
+slint::include_modules!();
+
+mod filmato;
+mod prove;
+mod sistema;
+
+/// Quanti messaggi si chiedono aprendo una chat, e ogni volta che si sale.
+const PAGINA: usize = 40;
+
+type Pixel = SharedPixelBuffer<slint::Rgba8Pixel>;
+
+/// Cio' che si sta facendo sopra la casella.
+#[derive(Clone, PartialEq)]
+enum Sopra { Niente, Rispondi(i64), Modifica(i64), File(String) }
+
+/// Cosa elenca la barra: le chat, le archiviate, o gli argomenti di un gruppo.
+#[derive(Clone, Copy, PartialEq)]
+enum Luogo { Chat, Archivio, Gruppo(i64) }
+
+/// Cosa fare di un file, appena e' arrivato.
+#[derive(Clone, Copy, PartialEq)]
+enum Fine { Suona, Allarga, Apri, Cartella, Salva }
+
+struct Finestra {
+    ui: slint::Weak<Principale>,
+    sveglia: mpsc::Sender<Sveglia>,
+    giro: Giro,
+    /// L'ultima vista arrivata dal motore.
+    vista: Object,
+    /// La bozza che il motore conosce per la chat aperta: se nella casella c'e' altro, l'ha scritto la persona.
+    bozza_nota: String,
+    sopra: Sopra,
+    foto: HashMap<String, Option<slint::Image>>,
+    /// Il codice QR disegnato adesso.
+    codice: String,
+    voci: Vec<VoceChat>,
+    messaggi: Vec<Messaggio>,
+    letti: i64,
+    avvisi: u64,
+    luogo: Luogo,
+    /// Da dove si e' entrati in un gruppo: li' riporta la freccia.
+    prima: Luogo,
+    /// I file che la persona ha chiesto e non sono ancora arrivati.
+    attesi: Vec<(i64, Fine)>,
+    /// La gif che gira: messaggio, e il segno per fermarla.
+    gira: Option<(i64, Arc<AtomicBool>)>,
+    /// La foto grande, o il video, sopra la chat (0: nessuno).
+    visore: i64,
+    /// Il video che suona nel visore.
+    video: Option<mpsc::Sender<filmato::Ordine>>,
+}
+
+/// Cio' che il filo che ascolta il motore deve chiedere.
+#[derive(Clone, Default)]
+struct Giro { chat: i64, argomento: i64, gruppo: i64, quanti: usize, attiva: bool, subito: bool }
+
+/// Cio' che fa muovere quel filo: la persona, o il motore.
+enum Sveglia { Giro(Giro), Cambiato { apri: i64, argomento: i64, nuovo: bool } }
+
+/// La finestra si sta chiudendo: un motore che si spegne non va riacceso.
+static CHIUDO: AtomicBool = AtomicBool::new(false);
+
+thread_local! { static F: RefCell<Option<Finestra>> = const { RefCell::new(None) }; }
+
+/// Il lavoro sullo stato della finestra; sta tutto nel filo dell'interfaccia.
+fn con<R>(f: impl FnOnce(&mut Finestra, &Principale) -> R) -> Option<R> {
+    F.with_borrow_mut(|x| { let x = x.as_mut()?; let ui = x.ui.upgrade()?; Some(f(x, &ui)) })
+}
+
+fn t<'a>(o: &'a Object, k: &str) -> &'a str { o.get(k).and_then(Value::as_str).unwrap_or("") }
+fn n(o: &Object, k: &str) -> i64 { o.get(k).and_then(Value::as_integer).unwrap_or(0) }
+fn b(o: &Object, k: &str) -> bool { matches!(o.get(k), Some(Value::Bool(true))) }
+fn lista<'a>(o: &'a Object, k: &str) -> Vec<&'a Object> { o.get(k).and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_object).collect() }
+
+/// `chat`, o `chat:argomento`.
+fn nome_id(chat: i64, argomento: i64) -> SharedString { if argomento == 0 { chat.to_string() } else { format!("{chat}:{argomento}") }.into() }
+fn leggi_id(id: &str) -> (i64, i64) {
+    let (c, a) = id.split_once(':').unwrap_or((id, "0"));
+    (c.parse().unwrap_or(0), a.parse().unwrap_or(0))
+}
+
+fn quanto_pesa(byte: i64) -> String {
+    let (n, u) = match byte { ..1024 => return format!("{byte} B"), ..1_048_576 => (byte as f64 / 1024.0, "KB"), ..1_073_741_824 => (byte as f64 / 1_048_576.0, "MB"), _ => (byte as f64 / 1_073_741_824.0, "GB") };
+    if n < 10.0 { format!("{n:.1} {u}").replace('.', ",") } else { format!("{n:.0} {u}") }
+}
+
+fn iniziali(nome: &str) -> SharedString {
+    nome.split_whitespace().filter_map(|p| p.chars().find(|c| c.is_alphanumeric())).take(2).flat_map(char::to_uppercase).collect::<String>().into()
+}
+
+/// Il codice QR col suo bordo bianco, a quadretti interi: ingrandito male non si inquadra.
+fn disegna_qr(testo: &str) -> Option<slint::Image> {
+    const PUNTO: u32 = 5;
+    let q = qrcodegen::QrCode::encode_text(testo, qrcodegen::QrCodeEcc::Low).ok()?;
+    let lato = (q.size() as u32 + 8) * PUNTO;
+    let mut p = Pixel::new(lato, lato);
+    for (i, c) in p.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i as u32 % lato / PUNTO, i as u32 / lato / PUNTO);
+        let v = if q.get_module(x as i32 - 4, y as i32 - 4) { 0 } else { 255 };
+        *c = slint::Rgba8Pixel { r: v, g: v, b: v, a: 255 };
+    }
+    Some(slint::Image::from_rgba8(p))
+}
+
+impl Finestra {
+    fn sveglia(&mut self) {
+        self.giro.attiva = guarda(&self.ui);
+        let _ = self.sveglia.send(Sveglia::Giro(Giro { subito: true, ..self.giro.clone() }));
+    }
+
+    /// La persona e' arrivata davanti alla chat, o se n'e' andata: si rilegge solo se e' arrivata.
+    fn sguardo(&mut self, ui: &Principale) {
+        let attiva = guarda(&self.ui);
+        if attiva == self.giro.attiva { return }
+        self.giro.attiva = attiva;
+        let _ = self.sveglia.send(Sveglia::Giro(self.giro.clone()));
+        if attiva { self.disegna(ui) }
+    }
+
+    fn dice(&mut self, ui: &Principale, errore: &str) {
+        self.avvisi += 1;
+        let questo = self.avvisi;
+        ui.global::<Stato>().set_avviso(errore.into());
+        slint::Timer::single_shot(Duration::from_secs(6), move || { con(|f, ui| if f.avvisi == questo { ui.global::<Stato>().set_avviso("".into()) }); });
+    }
+
+    /// La foto se e' pronta; altrimenti la prepara un altro filo, rimpicciolita, e poi si ridisegna.
+    fn foto(&mut self, percorso: &str, lato: u32) -> (bool, slint::Image) {
+        if percorso.is_empty() { return Default::default() }
+        let chiave = format!("{lato}:{percorso}");
+        if let Some(f) = self.foto.get(&chiave) { return (f.is_some(), f.clone().unwrap_or_default()) }
+        self.foto.insert(chiave.clone(), None);
+        let percorso = percorso.to_string();
+        std::thread::spawn(move || {
+            let Some(p) = rimpicciolita(Path::new(&percorso), lato) else { return };
+            let _ = slint::invoke_from_event_loop(move || { con(|f, ui| { f.foto.insert(chiave, Some(slint::Image::from_rgba8(p))); f.disegna(ui) }); });
+        });
+        Default::default()
+    }
+
+    /// L'immagine minuscola arrivata col messaggio.
+    fn mini(&mut self, id: i64, dati: &str) -> (bool, slint::Image) {
+        if dati.is_empty() { return Default::default() }
+        let f = self.foto.entry(format!("mini:{id}")).or_insert_with(|| {
+            let i = image::load_from_memory(&da_base64(dati)?).ok()?.blur(1.2).into_rgba8();
+            Some(slint::Image::from_rgba8(Pixel::clone_from_slice(i.as_raw(), i.width(), i.height())))
+        });
+        (f.is_some(), f.clone().unwrap_or_default())
+    }
+
+    /// Porta nella finestra l'ultima vista. Cio' che non e' cambiato non si tocca.
+    fn disegna(&mut self, ui: &Principale) {
+        let s = ui.global::<Stato>();
+        let v = std::mem::take(&mut self.vista);
+        // l'accesso del servizio scelto
+        let quale = if s.get_servizio() == 0 { WHATSAPP } else { TELEGRAM };
+        let servizi = lista(&v, "servizi");
+        let vuoto = Object::new();
+        let questo = servizi.get(quale).copied().unwrap_or(&vuoto);
+        let entrato = |q: usize| servizi.get(q).is_some_and(|x| b(x, "pronto"));
+        s.set_whatsapp_dentro(entrato(WHATSAPP));
+        s.set_telegram_dentro(entrato(TELEGRAM));
+        let pronto = entrato(quale);
+        let accesso = t(questo, "accesso");
+        let suggerimento = t(questo, "suggerimento");
+        let codice = t(questo, "codice");
+        if codice != self.codice {
+            self.codice = codice.into();
+            s.set_qr(disegna_qr(codice).filter(|_| !codice.is_empty()).unwrap_or_default());
+            s.set_ha_qr(!codice.is_empty());
+        }
+        let (passo, detto) = match accesso {
+            "serve il codice QR" if codice.is_empty() => ("qr", if suggerimento.is_empty() {
+                "THE CHAT diventa un dispositivo collegato al tuo WhatsApp, come WhatsApp Web. WhatsApp vieta le app non ufficiali, e può bloccare il numero.".to_string()
+            } else { format!("{}{}.", suggerimento[..1].to_uppercase(), &suggerimento[1..]) }),
+            "serve il codice QR" => ("qr", "Sul telefono: WhatsApp › Impostazioni › Dispositivi collegati › Collega un dispositivo, poi inquadra questo codice.".into()),
+            "collegato" => ("", String::new()),
+            "mancano api_id e api_hash" => ("api", "Sul sito di Telegram crea un'applicazione (nome a piacere, tipo Desktop) e copia qui api_id e api_hash. Restano su questo PC, cifrati.".into()),
+            "serve il numero" => ("telefono", "Il tuo numero, col prefisso del Paese.".into()),
+            "serve il codice" => ("codice", "Il codice è arrivato nell'app Telegram del telefono, oppure per SMS.".into()),
+            "serve la password" => ("password", if suggerimento.is_empty() { "La password della verifica in due passaggi.".into() } else { format!("La password della verifica in due passaggi. Suggerimento: {suggerimento}") }),
+            "" | "spento" | "in uscita" => ("attesa", "Un momento…".into()),
+            altro => ("attesa", altro.into()),
+        };
+        if s.get_passo() != passo { s.set_passo_errore("".into()); }
+        s.set_passo(passo.into());
+        s.set_passo_detto(detto.into());
+        s.set_senza_rete(pronto && !b(questo, "rete"));
+        // le impostazioni
+        if let Some(i) = v.get("settings").and_then(Value::as_object) {
+            s.set_avvisi(b(i, "avvisi")); s.set_suono(b(i, "suono")); s.set_resta_acceso(b(i, "resta_acceso")); s.set_ai_telegram(b(i, "ai_telegram")); s.set_ai_whatsapp(b(i, "ai_whatsapp")); s.set_ai_invia(b(i, "ai_invia")); s.set_scarica_foto(b(i, "scarica_foto")); s.set_tieni_file(b(i, "tieni_file"));
+        }
+        // l'elenco
+        let cerca = s.get_cercato().trim().to_lowercase();
+        let tutte = lista(&v, "chat");
+        let da_leggere = |q: usize| tutte.iter().filter(|c| servizio_di(n(c, "chat")) == q && !b(c, "silenziata")).map(|c| n(c, "non_letti")).sum::<i64>() as i32;
+        s.set_non_letti_telegram(da_leggere(TELEGRAM));
+        s.set_non_letti_whatsapp(da_leggere(WHATSAPP));
+        let tutte: Vec<_> = tutte.into_iter().filter(|c| servizio_di(n(c, "chat")) == quale).collect();
+        let archivio: Vec<_> = tutte.iter().filter(|c| b(c, "archiviata")).collect();
+        if archivio.is_empty() && self.luogo == Luogo::Archivio { self.luogo = Luogo::Chat }
+        s.set_archiviate(if self.luogo == Luogo::Chat && cerca.is_empty() { archivio.len() as i32 } else { 0 });
+        s.set_archiviate_non_letti(archivio.iter().map(|c| n(c, "non_letti")).sum::<i64>() as i32);
+        let argomenti = v.get("argomenti").and_then(Value::as_object).filter(|a| self.luogo == Luogo::Gruppo(n(a, "gruppo")));
+        s.set_luogo(match self.luogo { Luogo::Chat => "".into(), Luogo::Archivio => "Archiviate".into(),
+            Luogo::Gruppo(g) => tutte.iter().find(|c| n(c, "chat") == g).map_or("Gruppo", |c| t(c, "nome")).into() });
+        s.set_elenco_vuoto(match (self.luogo, argomenti) {
+            (Luogo::Gruppo(_), Some(a)) if !t(a, "errore").is_empty() => format!("Telegram: {}", t(a, "errore")).into(),
+            (Luogo::Gruppo(_), a) if a.is_none_or(|a| a.get("lista").and_then(Value::as_list).is_none()) => "Un momento…".into(),
+            (Luogo::Gruppo(_), _) => "Nessun argomento".into(),
+            _ => "Nessuna chat".into(),
+        });
+        let in_archivio = self.luogo == Luogo::Archivio;
+        let voci: Vec<VoceChat> = if let Luogo::Gruppo(g) = self.luogo {
+            argomenti.map(|a| lista(a, "lista")).unwrap_or_default().iter().filter(|a| cerca.is_empty() || t(a, "nome").to_lowercase().contains(&cerca) || t(a, "ultimo").to_lowercase().contains(&cerca)).map(|a| {
+                let bozza = !t(a, "bozza").is_empty() && (g, n(a, "id")) != (self.giro.chat, self.giro.argomento);
+                VoceChat {
+                    id: nome_id(g, n(a, "id")), nome: t(a, "nome").into(), iniziali: iniziali(t(a, "nome")), bozza, ultimo: if bozza { t(a, "bozza").replace('\n', " ").into() } else { t(a, "ultimo").into() },
+                    ora: t(a, "ora").into(), non_letti: n(a, "non_letti") as i32, fissata: b(a, "fissato"), silenziata: b(a, "silenziato"), argomento: true, ..Default::default()
+                }
+            }).collect()
+        } else {
+            // cercando si guarda dappertutto; altrimenti ogni elenco mostra le sue
+            tutte.iter().filter(|c| !cerca.is_empty() || b(c, "archiviata") == in_archivio).filter(|c| cerca.is_empty() || t(c, "nome").to_lowercase().contains(&cerca) || t(c, "ultimo").to_lowercase().contains(&cerca)).map(|c| {
+                let (ha_foto, foto) = self.foto(t(c, "foto"), 72);
+                let bozza = !t(c, "bozza").is_empty() && (n(c, "chat"), 0) != (self.giro.chat, self.giro.argomento);
+                VoceChat {
+                    id: n(c, "chat").to_string().into(), nome: t(c, "nome").into(), iniziali: iniziali(t(c, "nome")), bozza, ultimo: if bozza { t(c, "bozza").replace('\n', " ").into() } else { t(c, "ultimo").into() },
+                    ora: t(c, "ora").into(), non_letti: n(c, "non_letti") as i32, fissata: b(c, "fissata"), silenziata: b(c, "silenziata"), archiviata: b(c, "archiviata"), gruppo: b(c, "forum"), argomento: false, ha_foto, foto, si_lascia: b(c, "si_lascia"), canale: t(c, "genere") == "canale",
+                }
+            }).collect()
+        };
+        if voci != self.voci { s.set_chat(ModelRc::new(VecModel::from(voci.clone()))); self.voci = voci }
+        // la chat aperta
+        match v.get("aperta").and_then(Value::as_object).filter(|a| (n(a, "chat"), n(a, "argomento")) == (self.giro.chat, self.giro.argomento)) {
+            Some(a) => {
+                let questa = nome_id(self.giro.chat, self.giro.argomento);
+                let nuova = s.get_aperta() != questa;
+                let (ha_foto, foto) = self.foto(t(a, "foto"), 72);
+                s.set_aperta_nome(t(a, "nome").into());
+                s.set_aperta_iniziali(iniziali(t(a, "nome")));
+                s.set_aperta_sotto(t(a, "sotto").into());
+                s.set_aperta_ha_foto(ha_foto);
+                s.set_aperta_foto(foto);
+                let m = self.messaggi_di(a, s.get_scarica_foto());
+                s.set_altri_vecchi(m.len() >= self.giro.quanti);
+                if m != self.messaggi || nuova { s.set_messaggi(ModelRc::new(VecModel::from(m.clone()))); self.messaggi = m }
+                s.set_aperta(questa);
+                s.set_aperta_gruppo(if self.giro.argomento != 0 { self.giro.chat.to_string().into() } else { "".into() });
+                // la bozza scritta altrove (dall'AI, dal telefono) entra nella casella se la persona non ci ha scritto altro
+                let bozza = t(a, "bozza");
+                if nuova || (bozza != self.bozza_nota && s.get_bozza() == self.bozza_nota.as_str() && self.sopra == Sopra::Niente) { s.set_bozza(bozza.into()) }
+                self.bozza_nota = bozza.into();
+                if let Some(e) = a.get("errore").and_then(Value::as_str) { self.dice(ui, &if e.starts_with(NOMI[quale]) { e.to_string() } else { format!("{}: {e}", NOMI[quale]) }) }
+                self.segna_letti(a);
+            }
+            None if self.giro.chat == 0 || (pronto && !v.is_empty() && !tutte.iter().any(|c| n(c, "chat") == self.giro.chat)) || passo != "" => { (self.giro.chat, self.giro.argomento) = (0, 0); s.set_aperta("".into()); s.set_aperta_gruppo("".into()); }
+            None => {}
+        }
+        self.vista = v;
+        self.arrivati(ui);
+        if self.visore != 0 { if let Some((_, p)) = self.file_di(self.visore) { s.set_visore_attesa(p.map_or("Un momento…".into(), |p| format!("{p}%")).into()) } }
+    }
+
+    fn messaggi_di(&mut self, a: &Object, ui_scarica: bool) -> Vec<Messaggio> {
+        let tutti = lista(a, "messaggi");
+        let breve: HashMap<i64, String> = tutti.iter().map(|m| (n(m, "id"), format!("{}: {}", if b(m, "mio") { "Tu" } else { t(m, "autore") }, if t(m, "testo").is_empty() { format!("[{}]", t(m, "tipo")) } else { t(m, "testo").replace('\n', " ") }))).collect();
+        let mut giorno = String::new();
+        tutti.iter().map(|m| {
+            let nuovo = t(m, "giorno") != giorno;
+            giorno = t(m, "giorno").into();
+            let (testo, tipo, file) = (t(m, "testo"), t(m, "tipo"), t(m, "file"));
+            let foto_ = tipo == "foto";
+            // foto, video e gif hanno il loro riquadro, gia' della misura giusta prima che l'immagine arrivi
+            let si_vede = foto_ || (["video", "gif"].contains(&tipo) && !file.is_empty());
+            let vera = self.foto(t(m, if foto_ { "percorso" } else { "miniatura" }), 640);
+            let (ha_foto, foto) = if vera.0 { vera } else if si_vede { self.mini(n(m, "id"), t(m, "mini")) } else { vera };
+            let rapporto = if n(m, "largo") > 0 && n(m, "alto") > 0 { n(m, "alto") as f32 / n(m, "largo") as f32 } else { 0.625 };
+            let (percento, qui) = (m.get("percento").and_then(Value::as_integer), !t(m, "percorso").is_empty());
+            let estensione = Path::new(file).extension().map(|e| e.to_string_lossy().to_uppercase()).filter(|e| e.len() <= 5).unwrap_or_else(|| "FILE".into());
+            Messaggio {
+                id: n(m, "id").to_string().into(), giorno: if nuovo { giorno.as_str().into() } else { "".into() }, mio: b(m, "mio"), autore: t(m, "nome").into(),
+                risposta: match n(m, "risponde_a") { 0 => "".into(), r => breve.get(&r).cloned().unwrap_or_else(|| "un messaggio di prima".into()).into() },
+                testo: if testo.is_empty() && file.is_empty() { format!("[{tipo}]").into() } else { testo.into() }, di_testo: tipo == "testo",
+                file: match tipo { _ if file.is_empty() => "", "vocale" => "Messaggio vocale", "videomessaggio" => "Videomessaggio", _ => file }.into(),
+                si_vede, rapporto, segno: match (percento, tipo) { (Some(p), _) => format!("{p}%"), (_, "gif") => "GIF".into(), (_, "video") if qui => "▶".into(), (_, "video") => format!("▶  {}", quanto_pesa(n(m, "byte"))),
+                    (_, "foto") if !qui && !ui_scarica => quanto_pesa(n(m, "byte")), _ => String::new() }.into(), estensione: estensione.into(),
+                sotto_file: match percento { Some(p) if b(m, "mio") && !qui => format!("{} · {p}%", quanto_pesa(n(m, "byte"))), Some(p) => format!("{p}% di {} · premi per fermare", quanto_pesa(n(m, "byte"))), None => format!("{} · {}", quanto_pesa(n(m, "byte")), if qui { "premi per aprire" } else { "premi per scaricare" }) }.into(), ha_foto, foto,
+                ora: format!("{}{}{}", if b(m, "fissato") { "fissato · " } else { "" }, if t(m, "stato") == "fallito" { "non inviato " } else if b(m, "modificato") { "modificato " } else { "" }, t(m, "solo_ora")).into(),
+                stato: match t(m, "stato") { "in invio" => 1, "inviato" => 2, "letto" => 3, "fallito" => 4, _ => 0 },
+                reazioni: m.get("reazioni").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).map(|r| r.replace(" (anche tu)", "").replace("❤ ", "❤\u{fe0f} ")).collect::<Vec<_>>().join("   ").into(),
+                mia_reazione: m.get("reazioni").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).any(|r| r.ends_with("(anche tu)")), fissato: b(m, "fissato"),
+                // su Telegram, in una chat a due, si toglie per tutti anche cio' che ha scritto l'altro
+                per_tutti: b(m, "mio") || (servizio_di(self.giro.chat) == TELEGRAM && self.giro.chat > 0),
+                inoltrabile: !["sondaggio", "chiamata", "scaduto", "solo dal telefono", "altro"].contains(&tipo) && !["in invio", "fallito"].contains(&t(m, "stato")),
+            }
+        }).collect()
+    }
+
+    /// Letta e' la chat che la persona ha davanti: finestra in primo piano, e la vista sulla chat.
+    fn segna_letti(&mut self, a: &Object) {
+        let ultimo = lista(a, "messaggi").iter().filter(|m| !b(m, "mio")).map(|m| n(m, "id")).max().unwrap_or(0);
+        if n(a, "non_letti") == 0 || ultimo == 0 || ultimo == self.letti || !guarda(&self.ui) { return }
+        self.letti = ultimo;
+        let ids: Vec<Value> = lista(a, "messaggi").iter().filter(|m| !b(m, "mio")).map(|m| Value::from(n(m, "id"))).collect();
+        let corpo = Object::new().with("chat", self.giro.chat).with("argomento", self.giro.argomento).with("messaggi", ids);
+        std::thread::spawn(move || { let _ = canale::chiedi("POST", "/letti", Some(corpo)); });
+    }
+
+    /// Un comando al motore, lo stesso del terminale; se rifiuta lo si legge in basso.
+    fn comando(&mut self, id: &'static str, params: Object) { self.comando_e_poi(id, params, |_, _, _| {}) }
+
+    fn comando_e_poi(&mut self, id: &'static str, params: Object, poi: impl FnOnce(&mut Finestra, &Principale, Result<&Object, ()>) + Send + 'static) {
+        let corpo = Object::new().with("id", id).with("params", params).with("finestra", true);
+        std::thread::spawn(move || {
+            let r = canale::chiedi("POST", "/commands", Some(corpo));
+            let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
+                match &r {
+                    Ok(o) if b(o, "ok") => { let d = lista(o, "results").first().and_then(|x| x.get("data")).and_then(Value::as_object).cloned().unwrap_or_default(); poi(f, ui, Ok(&d)) }
+                    altro => {
+                        let detto = altro.as_ref().map_or("il motore non risponde", |o| t(o, "error"));
+                        f.dice(ui, detto.strip_prefix(&format!("{id}: ")).unwrap_or(detto));
+                        poi(f, ui, Err(()))
+                    }
+                }
+                f.sveglia();
+            }); });
+        });
+    }
+
+    /// La chat aperta, e il suo argomento, come parametri di un comando.
+    fn qui(&self) -> Object {
+        let o = Object::new().with("chat", id_chat(self.giro.chat));
+        if self.giro.argomento == 0 { o } else { o.with("argomento", self.giro.argomento) }
+    }
+
+    /// La casella cambia chat: cio' che la persona ha scritto diventa la bozza di quella che lascia.
+    fn salva_bozza(&mut self, ui: &Principale) {
+        let scritto = ui.global::<Stato>().get_bozza();
+        if self.giro.chat == 0 || matches!(self.sopra, Sopra::Modifica(_)) || scritto == self.bozza_nota.as_str() { return }
+        self.bozza_nota = scritto.to_string();
+        self.comando("messaggi.bozza", self.qui().with("testo", scritto.as_str()));
+    }
+
+    /// Cambia cio' che elenca la barra.
+    fn vai(&mut self, ui: &Principale, dove: Luogo) {
+        if let Luogo::Gruppo(_) = dove { if !matches!(self.luogo, Luogo::Gruppo(_)) { self.prima = self.luogo } }
+        self.luogo = dove;
+        self.giro.gruppo = if let Luogo::Gruppo(g) = dove { g } else { 0 };
+        ui.global::<Stato>().set_cercato("".into());
+        self.disegna(ui);
+        self.sveglia();
+    }
+
+    /// Una voce dell'elenco: un gruppo diviso in argomenti si apre nella barra, il resto a destra.
+    fn scegli(&mut self, ui: &Principale, chat: i64, argomento: i64) {
+        let forum = argomento == 0 && lista(&self.vista, "chat").iter().any(|c| n(c, "chat") == chat && b(c, "forum"));
+        if forum { self.vai(ui, Luogo::Gruppo(chat)) } else { self.apri(ui, chat, argomento) }
+    }
+
+    fn apri(&mut self, ui: &Principale, chat: i64, argomento: i64) {
+        if (chat, argomento) == (self.giro.chat, self.giro.argomento) || chat == 0 { return }
+        self.salva_bozza(ui);
+        self.metti_sopra(ui, Sopra::Niente);
+        self.ferma(ui);
+        self.chiudi_visore(ui);
+        self.attesi.clear();
+        self.giro = Giro { chat, argomento, quanti: PAGINA, subito: true, ..self.giro };
+        self.letti = 0;
+        if self.foto.len() > 400 { self.foto.clear() }
+        self.sveglia();
+    }
+
+    /// Nessuna chat aperta: si e' passati all'altro servizio.
+    fn lascia(&mut self, ui: &Principale) {
+        self.salva_bozza(ui);
+        self.metti_sopra(ui, Sopra::Niente);
+        self.ferma(ui);
+        self.chiudi_visore(ui);
+        self.attesi.clear();
+        self.giro = Giro { chat: 0, argomento: 0, subito: true, ..self.giro };
+        self.bozza_nota.clear();
+        let s = ui.global::<Stato>();
+        s.set_bozza("".into());
+        s.set_aperta("".into());
+        s.set_aperta_gruppo("".into());
+    }
+
+    fn metti_sopra(&mut self, ui: &Principale, sopra: Sopra) {
+        let s = ui.global::<Stato>();
+        let breve = |id: i64| self.messaggi.iter().find(|m| m.id == id.to_string().as_str()).map(|m| m.testo.replace('\n', " ")).unwrap_or_default();
+        s.set_sopra_ha_foto(false);
+        if let Sopra::File(f) = &sopra {
+            // l'anteprima di una foto da mandare
+            let f = f.clone();
+            std::thread::spawn(move || if let Some(p) = rimpicciolita(Path::new(&f), 240) {
+                let _ = slint::invoke_from_event_loop(move || { con(|x, ui| if x.sopra == Sopra::File(f) { let s = ui.global::<Stato>(); s.set_sopra_foto(slint::Image::from_rgba8(p)); s.set_sopra_ha_foto(true) }); });
+            });
+        }
+        s.set_sopra_casella(match &sopra {
+            Sopra::Niente => String::new(),
+            Sopra::Rispondi(id) => format!("Rispondi a: {}", breve(*id)),
+            Sopra::Modifica(id) => format!("Modifica: {}", breve(*id)),
+            Sopra::File(f) => format!("Allegato: {} · {}", Path::new(f).file_name().unwrap_or_default().to_string_lossy(), quanto_pesa(std::fs::metadata(f).map_or(0, |m| m.len() as i64))),
+        }.into());
+        if matches!(self.sopra, Sopra::Modifica(_)) && !matches!(sopra, Sopra::Modifica(_)) { s.set_bozza(self.bozza_nota.as_str().into()) }
+        self.sopra = sopra;
+    }
+
+    fn invia(&mut self, ui: &Principale, testo: &str) {
+        let testo = testo.trim().to_string();
+        if self.giro.chat == 0 || (testo.is_empty() && !matches!(self.sopra, Sopra::File(_))) { return }
+        let p = self.qui().with("testo", testo.as_str());
+        let (id, p) = match std::mem::replace(&mut self.sopra, Sopra::Niente) {
+            Sopra::Niente => ("messaggi.invia", p),
+            Sopra::Rispondi(a) => ("messaggi.invia", p.with("risponde_a", a)),
+            Sopra::Modifica(m) => ("messaggi.modifica", p.with("messaggio", m)),
+            Sopra::File(f) => ("messaggi.invia", p.with("file", f)),
+        };
+        let (s, chat) = (ui.global::<Stato>(), (self.giro.chat, self.giro.argomento));
+        s.set_sopra_casella("".into());
+        s.set_sopra_ha_foto(false);
+        s.set_bozza("".into());
+        self.bozza_nota.clear();
+        s.set_giu(s.get_giu() + 1);
+        self.comando_e_poi(id, p, move |f, ui, r| {
+            // rifiutato: il testo torna nella casella, se nel frattempo non ce n'e' un altro
+            let s = ui.global::<Stato>();
+            if r.is_err() && (f.giro.chat, f.giro.argomento) == chat && s.get_bozza().is_empty() { s.set_bozza(testo.as_str().into()) }
+        });
+    }
+
+    /// Le chat a cui si puo' inoltrare: quelle dello stesso servizio, anche archiviate.
+    fn a_chi(&mut self, cerca: &str) -> Vec<VoceChat> {
+        let (cerca, quale) = (cerca.trim().to_lowercase(), servizio_di(self.giro.chat));
+        let v: Vec<(i64, String, String)> = lista(&self.vista, "chat").into_iter().filter(|c| servizio_di(n(c, "chat")) == quale && t(c, "nome").to_lowercase().contains(&cerca))
+            .map(|c| (n(c, "chat"), t(c, "nome").to_string(), t(c, "foto").to_string())).collect();
+        v.into_iter().map(|(id, nome, foto)| {
+            let (ha_foto, foto) = self.foto(&foto, 72);
+            VoceChat { id: id.to_string().into(), iniziali: iniziali(&nome), nome: nome.into(), ha_foto, foto, ..Default::default() }
+        }).collect()
+    }
+
+    fn su_messaggio(&mut self, ui: &Principale, id: i64, cosa: &str) {
+        let p = || Object::new().with("chat", id_chat(self.giro.chat)).with("messaggio", id);
+        match cosa {
+            "rispondi" => self.metti_sopra(ui, Sopra::Rispondi(id)),
+            "modifica" => {
+                let testo = self.messaggi.iter().find(|m| m.id == id.to_string().as_str()).map(|m| m.testo.clone()).unwrap_or_default();
+                self.salva_bozza(ui);
+                self.metti_sopra(ui, Sopra::Modifica(id));
+                ui.global::<Stato>().set_bozza(testo);
+            }
+            "fissa" | "non-fissare" => self.comando("messaggi.fissa", p().with("fissato", cosa == "fissa")),
+            "elimina" => self.comando("messaggi.elimina", p()),
+            "elimina-per-tutti" => self.comando("messaggi.elimina", p().with("per_tutti", true)),
+            // il clic: una foto si allarga, una gif gira, un file arriva e si apre
+            "apri" => match self.file_di(id) {
+                Some((f, _)) if IN_GRANDE.contains(&t(&f, "tipo")) => self.allarga(ui, id),
+                Some((f, Some(_))) if !b(&f, "mio") && t(&f, "percorso").is_empty() => self.smetti(id),
+                Some((f, _)) if t(&f, "tipo") == "gif" => if self.gira.as_ref().is_some_and(|g| g.0 == id) { self.ferma(ui) } else { self.con_il_file(ui, id, Fine::Suona) },
+                Some(_) => self.con_il_file(ui, id, Fine::Apri),
+                None => {}
+            },
+            "apri-fuori" => self.con_il_file(ui, id, Fine::Apri),
+            "cartella" => self.con_il_file(ui, id, Fine::Cartella),
+            "salva" => self.con_il_file(ui, id, Fine::Salva),
+            "togli-reazione" => {
+                let mia = lista(self.vista.get("aperta").and_then(Value::as_object).unwrap_or(&Object::new()), "messaggi").iter().find(|m| n(m, "id") == id)
+                    .and_then(|m| m.get("reazioni")?.as_list()?.iter().filter_map(Value::as_str).find(|r| r.ends_with("(anche tu)"))?.split(' ').next().map(str::to_string));
+                if let Some(e) = mia { self.comando("messaggi.reagisci", p().with("reazione", e).with("togli", true)) }
+            }
+            altro => if let Some(e) = altro.strip_prefix("reagisci ") { self.comando("messaggi.reagisci", p().with("reazione", e)) },
+        }
+    }
+}
+
+impl Finestra {
+    /// Il messaggio con un file, e a che punto e' se sta scendendo.
+    fn file_di(&self, id: i64) -> Option<(Object, Option<i64>)> {
+        let m = lista(self.vista.get("aperta")?.as_object()?, "messaggi").into_iter().find(|m| n(m, "id") == id && n(m, "file_id") != 0)?;
+        Some((m.clone(), m.get("percento").and_then(Value::as_integer)))
+    }
+
+    fn smetti(&mut self, id: i64) {
+        self.attesi.retain(|a| a.0 != id);
+        if let Some((m, _)) = self.file_di(id) { scarica(n(&m, "file_id"), true) }
+        self.sveglia();
+    }
+
+    /// Se il file c'e' lo usa; altrimenti lo chiede, e lo usa quando arriva.
+    fn con_il_file(&mut self, ui: &Principale, id: i64, fine: Fine) {
+        let Some((m, _)) = self.file_di(id) else { return };
+        let p = PathBuf::from(t(&m, "percorso"));
+        if !p.is_file() {
+            self.attesi.retain(|a| a.0 != id);
+            self.attesi.push((id, fine));
+            scarica(n(&m, "file_id"), false);
+            return self.sveglia();
+        }
+        match fine {
+            Fine::Suona => self.suona(ui, id, p),
+            Fine::Allarga => if self.visore == id { self.nel_visore(ui, id, t(&m, "tipo") != "foto", p) },
+            Fine::Apri => { std::thread::spawn(move || sistema::apri_file(&p)); }
+            Fine::Cartella => { std::thread::spawn(move || { sistema::da_internet(&p); sistema::mostra_nella_cartella(&p) }); }
+            Fine::Salva => {
+                let nome = t(&m, "file").to_string();
+                std::thread::spawn(move || {
+                    let Some(dove) = sistema::scegli_dove(&nome) else { return };
+                    sistema::da_internet(&p);
+                    if std::fs::copy(&p, dove).is_err() { avverti("Il file non si è potuto salvare lì.") }
+                });
+            }
+        }
+    }
+
+    /// I file chiesti che sono arrivati.
+    fn arrivati(&mut self, ui: &Principale) {
+        let pronti: Vec<_> = self.attesi.iter().copied().filter(|a| self.file_di(a.0).is_some_and(|(m, _)| Path::new(t(&m, "percorso")).is_file())).collect();
+        self.attesi.retain(|a| !pronti.contains(a));
+        for (id, fine) in pronti { self.con_il_file(ui, id, fine) }
+    }
+
+    fn ferma(&mut self, ui: &Principale) {
+        if let Some((_, segno)) = self.gira.take() { segno.store(true, Ordering::Relaxed) }
+        let s = ui.global::<Stato>();
+        s.set_gira("".into());
+        s.set_quadro(Default::default());
+    }
+
+    /// Una gif alla volta. Senza la finestra davanti il disegno si ferma.
+    fn suona(&mut self, ui: &Principale, id: i64, p: PathBuf) {
+        self.ferma(ui);
+        let segno = Arc::new(AtomicBool::new(false));
+        self.gira = Some((id, segno.clone()));
+        let lato = (320.0 * ui.window().scale_factor()) as u32;
+        std::thread::spawn(move || {
+            let libero = Arc::new(AtomicBool::new(true));
+            let bene = filmato::suona(&p, lato, &segno.clone(), |q| {
+                // se la finestra non ha ancora disegnato il quadro di prima, questo si salta
+                if !libero.swap(false, Ordering::Relaxed) { return }
+                let (libero, segno) = (libero.clone(), segno.clone());
+                let q = Pixel::clone_from_slice(q.as_raw(), q.width(), q.height());
+                let _ = slint::invoke_from_event_loop(move || {
+                    libero.store(true, Ordering::Relaxed);
+                    if segno.load(Ordering::Relaxed) { return }
+                    con(|f, ui| if guarda(&f.ui) || prove::in_prova() { let s = ui.global::<Stato>(); s.set_quadro(slint::Image::from_rgba8(q)); s.set_gira(id.to_string().into()) });
+                });
+            });
+            // un formato che Windows non sa leggere: si apre fuori
+            if !bene { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| { f.ferma(ui); f.con_il_file(ui, id, Fine::Apri) }); }); }
+        });
+    }
+
+    // ---- la foto grande ----
+    fn allarga(&mut self, ui: &Principale, id: i64) {
+        let Some((m, _)) = self.file_di(id) else { return };
+        let foto = t(&m, "tipo") == "foto";
+        self.ferma(ui);
+        self.ferma_video(ui);
+        self.attesi.retain(|a| a.1 != Fine::Allarga);
+        self.visore = id;
+        let s = ui.global::<Stato>();
+        // intanto che arriva si vede la sua immagine piccola
+        let piccola = if foto { Default::default() } else { self.foto(t(&m, "miniatura"), 640) };
+        let piccola = if piccola.0 { piccola } else { self.mini(id, t(&m, "mini")) };
+        s.set_visore_foto(piccola.1);
+        s.set_visore_attesa("Un momento…".into());
+        s.set_visore_detto(format!("{}, {}", if b(&m, "mio") { "Tu" } else { t(&m, "autore") }, t(&m, "ora")).into());
+        s.set_visore_pronto(false);
+        s.set_visore(true);
+        self.con_il_file(ui, id, Fine::Allarga);
+    }
+
+    /// Il file c'e': la foto si mostra, il video parte.
+    fn nel_visore(&mut self, ui: &Principale, id: i64, video: bool, p: PathBuf) {
+        if video { return self.suona_video(ui, id, p) }
+        std::thread::spawn(move || {
+            let i = rimpicciolita(&p, 2000);
+            let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
+                if f.visore != id { return }
+                match i { Some(i) => { let s = ui.global::<Stato>(); s.set_visore_foto(slint::Image::from_rgba8(i)); s.set_visore_pronto(true) } None => { f.chiudi_visore(ui); f.dice(ui, "Questa foto non si riesce ad aprire.") } }
+            }); });
+        });
+    }
+
+    fn suona_video(&mut self, ui: &Principale, id: i64, p: PathBuf) {
+        self.ferma_video(ui);
+        let (manda, ordini) = mpsc::channel();
+        self.video = Some(manda.clone());
+        let s = ui.global::<Stato>();
+        s.set_visore_video(true);
+        let muto = s.get_visore_muto() || prove::in_prova();   // una prova non fa rumore
+        let lato = (ui.window().size().width.max(ui.window().size().height)).min(1280);
+        std::thread::spawn(move || {
+            let libero = Arc::new(AtomicBool::new(true));
+            let bene = filmato::video(&p, lato, muto, (manda, ordini), |q, punto| {
+                // mentre corre un quadro in ritardo si salta; da fermo si mostra sempre
+                let q = q.filter(|_| libero.swap(false, Ordering::Relaxed) || !punto.corre).map(|q| Pixel::clone_from_slice(q.as_raw(), q.width(), q.height()));
+                let libero = libero.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if q.is_some() { libero.store(true, Ordering::Relaxed) }
+                    con(|f, ui| {
+                        if f.visore != id || f.video.is_none() { return }
+                        let s = ui.global::<Stato>();
+                        if let Some(q) = q { s.set_visore_foto(slint::Image::from_rgba8(q)); s.set_visore_pronto(true) }
+                        s.set_visore_corre(punto.corre);
+                        s.set_visore_punto(if punto.durata > 0.0 { (punto.tempo / punto.durata) as f32 } else { 0.0 });
+                        s.set_visore_tempo(format!("{} / {}", minuti(punto.tempo), minuti(punto.durata)).into());
+                    });
+                });
+            });
+            if !bene { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| if f.visore == id { f.chiudi_visore(ui); f.dice(ui, "Windows non sa leggere questo video qui dentro: lo apro fuori."); f.con_il_file(ui, id, Fine::Apri) }); }); }
+        });
+    }
+
+    fn al_video(&self, o: filmato::Ordine) { if let Some(v) = &self.video { let _ = v.send(o); } }
+
+    fn ferma_video(&mut self, ui: &Principale) {
+        if let Some(v) = self.video.take() { let _ = v.send(filmato::Ordine::Ferma); }
+        let s = ui.global::<Stato>();
+        s.set_visore_video(false);
+        s.set_visore_corre(false);
+        s.set_visore_punto(0.0);
+        s.set_visore_tempo("".into());
+    }
+
+    fn chiudi_visore(&mut self, ui: &Principale) {
+        self.ferma_video(ui);
+        self.attesi.retain(|a| a.1 != Fine::Allarga);
+        self.visore = 0;
+        let s = ui.global::<Stato>();
+        s.set_visore(false);
+        s.set_visore_foto(Default::default());
+    }
+
+    /// La foto o il video prima (-1) o dopo (1), fra i messaggi caricati.
+    fn altra_foto(&mut self, ui: &Principale, passo: i64) {
+        let foto: Vec<i64> = self.vista.get("aperta").and_then(Value::as_object).map(|a| lista(a, "messaggi").iter().filter(|m| IN_GRANDE.contains(&t(m, "tipo")) && n(m, "file_id") != 0).map(|m| n(m, "id")).collect()).unwrap_or_default();
+        let Some(i) = foto.iter().position(|f| *f == self.visore) else { return };
+        if let Some(f) = i.checked_add_signed(passo as isize).and_then(|i| foto.get(i)) { self.allarga(ui, *f) }
+    }
+}
+
+/// Cio' che un clic mostra in grande.
+const IN_GRANDE: [&str; 3] = ["foto", "video", "videomessaggio"];
+
+fn minuti(s: f64) -> String { let s = s.max(0.0) as u64; format!("{}:{:02}", s / 60, s % 60) }
+
+fn da_base64(t: &str) -> Option<Vec<u8>> {
+    let (mut fuori, mut n, mut bit) = (Vec::with_capacity(t.len() * 3 / 4), 0u32, 0);
+    for c in t.bytes().filter(|c| *c != b'=') {
+        let v = match c { b'A'..=b'Z' => c - b'A', b'a'..=b'z' => c - b'a' + 26, b'0'..=b'9' => c - b'0' + 52, b'+' => 62, b'/' => 63, _ => return None };
+        n = n << 6 | v as u32;
+        bit += 6;
+        if bit >= 8 { bit -= 8; fuori.push((n >> bit) as u8) }
+    }
+    Some(fuori)
+}
+
+/// Quanto occupano i file, per le impostazioni.
+fn conta_spazio() {
+    con(|f, _| f.comando_e_poi("file.spazio", Object::new(), |_, ui, r| if let Ok(d) = r {
+        let quanti = n(d, "file");
+        ui.global::<Stato>().set_spazio(format!("{quanti} file sul PC: {}. Più {} di messaggi salvati.", quanto_pesa(n(d, "byte")), quanto_pesa(n(d, "database"))).into());
+    }));
+}
+
+fn scarica(file: i64, smetti: bool) {
+    std::thread::spawn(move || { let _ = canale::chiedi("POST", "/scarica", Some(Object::new().with("file_id", file).with("smetti", smetti))); });
+}
+
+/// La persona sta guardando la chat: la finestra e' davanti, e mostra le chat.
+fn guarda(ui: &slint::Weak<Principale>) -> bool {
+    sistema::in_primo_piano() && ui.upgrade().is_some_and(|ui| ui.global::<Stato>().get_vista() == "chat")
+}
+
+fn rimpicciolita(p: &Path, lato: u32) -> Option<Pixel> {
+    let i = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    let i = if i.width().max(i.height()) > lato { i.thumbnail(lato, lato) } else { i }.into_rgba8();
+    Some(Pixel::clone_from_slice(i.as_raw(), i.width(), i.height()))
+}
+
+/// Il filo che aspetta il motore, e lo avvia se e' spento. Ogni domanda resta aperta finche' non cambia qualcosa.
+fn aspetta(sveglia: mpsc::Sender<Sveglia>) {
+    let (mut nota, mut avviato, mut nuovo) = (-1i64, false, true);
+    while !CHIUDO.load(Ordering::Relaxed) {
+        match canale::chiedi("POST", "/attendi", Some(Object::new().with("revisione", nota))) {
+            Ok(r) => {
+                avviato = false;   // se si spegne lo si riavvia
+                let (r2, apri) = (n(&r, "revisione"), n(&r, "apri"));
+                let cambiato = r2 != nota || apri != 0 || nuovo;
+                nota = r2;
+                if cambiato && sveglia.send(Sveglia::Cambiato { apri, argomento: n(&r, "apri_argomento"), nuovo: std::mem::take(&mut nuovo) }).is_err() { return }
+            }
+            Err(Muto::Spento) => {
+                (nota, nuovo) = (-1, true);
+                if CHIUDO.load(Ordering::Relaxed) { return }
+                if !avviato { avviato = true; sistema::avvia_motore(); }
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            Err(Muto::Porta(_) | Muto::Altro) => {
+                avverti("La porta del motore è occupata da un altro programma: scegline un'altra con THECHAT_PORT.");
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        }
+    }
+}
+
+/// Il filo che porta la vista alla finestra, quando la persona o il motore lo svegliano. Per il resto dorme.
+fn ascolta(sveglie: mpsc::Receiver<Sveglia>) {
+    let (mut giro, mut detto) = (Giro::default(), None);
+    let mut ultima = std::time::Instant::now() - Duration::from_secs(1);
+    let (mut rileggi, mut aprire) = (false, (0, 0));
+    loop {
+        // quando arrivano tante novita' insieme se ne disegna una ogni 400 ms; la persona non aspetta mai
+        let presto = Duration::from_millis(400).saturating_sub(ultima.elapsed());
+        let prima = if rileggi { match sveglie.recv_timeout(presto) { Ok(x) => Some(x), Err(mpsc::RecvTimeoutError::Timeout) => None, Err(_) => return } } else { match sveglie.recv() { Ok(x) => Some(x), Err(_) => return } };
+        let mut subito = prima.is_none();
+        for x in prima.into_iter().chain(std::iter::from_fn(|| sveglie.try_recv().ok())) {
+            match x {
+                Sveglia::Giro(g) => { subito |= g.subito; giro = g }
+                Sveglia::Cambiato { apri, argomento, nuovo } => { rileggi = true; if nuovo { detto = None } if apri != 0 { aprire = (apri, argomento) } }
+            }
+        }
+        let ora = (giro.chat, giro.argomento, giro.attiva);
+        if detto != Some(ora) && canale::chiedi("POST", "/revisione", Some(Object::new().with("attiva", giro.attiva).with("chat", giro.chat).with("argomento", giro.argomento))).is_ok() { detto = Some(ora) }
+        let (apri, argomento) = std::mem::take(&mut aprire);
+        if apri != 0 { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| { let s = ui.global::<Stato>(); s.set_vista("chat".into()); s.set_servizio(servizio_di(apri) as i32); f.luogo = Luogo::Chat; f.apri(ui, apri, argomento); if argomento != 0 { f.vai(ui, Luogo::Gruppo(apri)) } }); }); }
+        if !subito && (!rileggi || ultima.elapsed() < Duration::from_millis(400)) { continue }
+        let corpo = Object::new().with("gruppo", giro.gruppo);
+        let corpo = if giro.chat == 0 { corpo } else { corpo.with("chat", giro.chat).with("argomento", giro.argomento).with("quanti", giro.quanti) };
+        ultima = std::time::Instant::now();
+        if let Ok(v) = canale::chiedi("POST", "/vista", Some(corpo)) {
+            rileggi = false;
+            let _ = slint::invoke_from_event_loop(move || { con(|f, ui| { f.vista = v; f.disegna(ui) }); });
+        }
+    }
+}
+
+fn avverti(testo: &'static str) { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| f.dice(ui, testo)); }); }
+
+fn collega(ui: &Principale) {
+    let (manda, sveglie) = mpsc::channel();
+    F.set(Some(Finestra {
+        ui: ui.as_weak(), sveglia: manda.clone(), giro: Giro::default(), vista: Object::new(), bozza_nota: String::new(), sopra: Sopra::Niente,
+        foto: HashMap::new(), codice: String::new(), voci: Vec::new(), messaggi: Vec::new(), letti: 0, avvisi: 0, luogo: Luogo::Chat, prima: Luogo::Chat, attesi: Vec::new(), gira: None, visore: 0, video: None,
+    }));
+    let s = ui.global::<Stato>();
+    s.set_versione(env!("CARGO_PKG_VERSION").into());
+    s.set_passo("attesa".into());
+    s.set_passo_detto("Un momento…".into());
+    s.on_chiudi(chiudi);
+    s.on_scegli_servizio(|q| { con(|f, ui| { let s = ui.global::<Stato>(); if q != s.get_servizio() { f.lascia(ui) } s.set_servizio(q); s.set_passo_errore("".into()); s.set_vista("chat".into()); f.vai(ui, Luogo::Chat) }); });
+    s.on_apri(|id| { con(|f, ui| { let (c, a) = leggi_id(&id); f.scegli(ui, c, a) }); });
+    s.on_apri_archivio(|| { con(|f, ui| f.vai(ui, Luogo::Archivio)); });
+    s.on_indietro(|| { con(|f, ui| { let dove = if matches!(f.luogo, Luogo::Gruppo(_)) { f.prima } else { Luogo::Chat }; f.vai(ui, dove) }); });
+    s.on_visore_chiudi(|| { con(|f, ui| f.chiudi_visore(ui)); });
+    s.on_visore_vai(|passo| { con(|f, ui| f.altra_foto(ui, passo as i64)); });
+    s.on_visore_cosa(|cosa| { con(|f, ui| f.su_messaggio(ui, f.visore, &cosa)); });
+    s.on_cerca(|_| { con(|f, ui| f.disegna(ui)); });
+    s.on_invia(|t| { con(|f, ui| f.invia(ui, &t)); });
+    s.on_su_chat(|id, cosa, v| { con(|f, _| {
+        let (chat, argomento) = leggi_id(&id);
+        let p = Object::new().with("chat", id_chat(chat));
+        let p = if argomento == 0 { p } else { p.with("argomento", argomento) };
+        match cosa.as_str() { "archivia" => f.comando("chat.archivia", p.with("archiviata", v)), "fissa" => f.comando("chat.fissa", p.with("fissata", v)), "silenzia" => f.comando("chat.silenzia", p.with("silenziata", v)),
+            "esci" | "elimina" => {
+                // su WhatsApp, usciti da un gruppo, la chat resta da leggere
+                let sparisce = cosa == "elimina" || servizio_di(chat) == TELEGRAM;
+                f.comando_e_poi(if cosa == "esci" { "chat.esci" } else { "chat.elimina" }, p, move |f, ui, r| if r.is_ok() && sparisce && f.giro.chat == chat { f.lascia(ui) })
+            }
+            _ => f.comando("chat.segna", p.with("letta", v)) }
+    }); });
+    s.on_su_messaggio(|id, cosa| { con(|f, ui| f.su_messaggio(ui, id.parse().unwrap_or(0), &cosa)); });
+    s.on_inoltra_cerca(|cerca| { con(|f, ui| {
+        let v = f.a_chi(&cerca);
+        ui.global::<Stato>().set_inoltra_chat(ModelRc::new(VecModel::from(v)));
+    }); });
+    s.on_inoltra_a(|id| { con(|f, ui| {
+        let s = ui.global::<Stato>();
+        let (messaggio, a) = (s.get_inoltra().parse::<i64>().unwrap_or(0), leggi_id(&id).0);
+        s.set_inoltra("".into());
+        let p = Object::new().with("chat", id_chat(f.giro.chat)).with("messaggio", messaggio).with("a", id_chat(a));
+        f.comando_e_poi("messaggi.inoltra", p, move |f, ui, r| if r.is_ok() && f.giro.chat != a { f.apri(ui, a, 0) });
+    }); });
+    s.on_togli_sopra(|| { con(|f, ui| f.metti_sopra(ui, Sopra::Niente)); });
+    s.on_allega(|| { std::thread::spawn(|| if let Some(file) = sistema::scegli_file() {
+        let _ = slint::invoke_from_event_loop(move || { con(|f, ui| f.metti_sopra(ui, Sopra::File(file))); });
+    }); });
+    s.on_piu_vecchi(|| { con(|f, _| { f.giro.quanti += PAGINA; f.sveglia() }); });
+    s.on_apri_sito(|| sistema::apri_sito("https://my.telegram.org/apps"));
+    s.on_interruttore(|nome, v| { con(|f, _| f.comando("settings.cambia", Object::new().with(nome.as_str(), v))); });
+    s.on_esci(|q| entra("esci", if q == 0 { "whatsapp" } else { "telegram" }, ""));
+    s.on_entra(|passo, uno, due| entra(&passo, &uno, &due));
+    s.on_sguardo(|| { slint::Timer::single_shot(Duration::ZERO, || { con(|f, ui| f.sguardo(ui)); }) });
+    s.on_visore_pausa(|| { con(|f, _| f.al_video(filmato::Ordine::Pausa)); });
+    s.on_visore_salta(|dove| { con(|f, _| f.al_video(filmato::Ordine::Vai(dove as f64))); });
+    s.on_visore_suono(|muto| { con(|f, _| f.al_video(filmato::Ordine::Muto(muto))); });
+    s.on_conta_spazio(|| { slint::Timer::single_shot(Duration::ZERO, conta_spazio) });
+    s.on_svuota(|| { con(|f, ui| {
+        f.chiudi_visore(ui);
+        f.ferma(ui);
+        ui.global::<Stato>().set_spazio("Elimino…".into());
+        // le immagini gia' disegnate restano finche' si guarda questa chat
+        f.comando_e_poi("file.svuota", Object::new(), |_, _, _| slint::Timer::single_shot(Duration::ZERO, conta_spazio));
+    }); });
+    sistema::al_cambio_di_finestra(|| slint::Timer::single_shot(Duration::ZERO, || { con(|f, ui| f.sguardo(ui)); }));
+    std::thread::spawn(move || aspetta(manda));
+    std::thread::spawn(move || ascolta(sveglie));
+}
+
+/// Un passo dell'accesso, mandato al motore: non e' un comando, e non lascia eventi.
+fn entra(passo: &str, uno: &str, due: &str) {
+    con(|_, ui| { let s = ui.global::<Stato>(); s.set_passo_lavora(true); s.set_passo_errore("".into()) });
+    let c = Object::new().with("passo", passo);
+    let c = if passo == "esci" { c.with("servizio", uno) } else if passo == "api" { c.with("api_id", uno).with("api_hash", due) } else { c.with("valore", uno) };
+    std::thread::spawn(move || {
+        let r = canale::chiedi("POST", "/accesso", Some(c));
+        let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
+            let s = ui.global::<Stato>();
+            s.set_passo_lavora(false);
+            match r { Ok(o) if b(&o, "ok") => {} Ok(o) => s.set_passo_errore(t(&o, "error").into()), Err(_) => s.set_passo_errore("il motore non risponde".into()) }
+            f.sveglia();
+        }); });
+    });
+}
+
+/// Alla chiusura la bozza si salva, e il motore si spegne se deve.
+fn chiudi() {
+    CHIUDO.store(true, Ordering::Relaxed);
+    let cosa = con(|f, ui| {
+        f.ferma_video(ui);
+        let _ = ui.hide();
+        let s = ui.global::<Stato>();
+        let scritto = s.get_bozza().to_string();
+        let da_salvare = f.giro.chat != 0 && !matches!(f.sopra, Sopra::Modifica(_)) && scritto != f.bozza_nota;
+        (da_salvare.then(|| f.qui().with("testo", scritto)), s.get_resta_acceso())
+    });
+    if let Some((bozza, resta)) = cosa {
+        if let Some(p) = bozza { let _ = canale::chiedi("POST", "/commands", Some(Object::new().with("id", "messaggi.bozza").with("params", p).with("finestra", true))); }
+        let _ = canale::chiedi("POST", "/revisione", Some(Object::new().with("attiva", false).with("chat", 0i64)));
+        if !resta { let _ = canale::chiedi("POST", "/spegni", Some(Object::new())); }
+    }
+    let _ = slint::quit_event_loop();
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let argomenti: Vec<String> = std::env::args().collect();
+    let gesti = argomenti.iter().position(|a| a == "--gesti").and_then(|i| argomenti.get(i + 1));
+    if gesti.is_none() && !sistema::unica() { return Ok(()) }
+    // il disegno su processore: poca memoria, e niente scheda video occupata a finestra ferma
+    if std::env::var_os("SLINT_BACKEND").is_none() { std::env::set_var("SLINT_BACKEND", "winit-skia-software") }
+    let ui = Principale::new()?;
+    collega(&ui);
+    if let Some(gesti) = gesti {
+        prove::gesti(&ui, gesti);
+        slint::run_event_loop_until_quit()?;
+        return Ok(());
+    }
+    ui.window().on_close_requested(|| { chiudi(); slint::CloseRequestResponse::HideWindow });
+    ui.show()?;
+    let w = ui.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(50), move || sistema::angoli_tondi(&w.unwrap()));
+    slint::run_event_loop_until_quit()?;
+    Ok(())
+}

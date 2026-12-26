@@ -1,0 +1,146 @@
+// CIO' CHE LA FINESTRA MOSTRA e cio' che chiede: i dati li mette Rust (`src/main.rs`).
+export struct VoceChat {
+    id: string,
+    nome: string,
+    iniziali: string,
+    ultimo: string,
+    bozza: bool,          // `ultimo` e' una bozza non inviata
+    ora: string,
+    non-letti: int,
+    fissata: bool,
+    silenziata: bool,
+    gruppo: bool,         // diviso in argomenti: si apre nella barra
+    argomento: bool,      // e' uno di quegli argomenti
+    si-lascia: bool,      // un gruppo o un canale di cui si fa parte: si esce, non si elimina
+    canale: bool,
+    archiviata: bool,
+    ha-foto: bool,
+    foto: image,
+}
+
+export struct Messaggio {
+    id: string,
+    giorno: string,       // sopra il primo messaggio di ogni giorno
+    mio: bool,
+    autore: string,       // solo nei gruppi
+    risposta: string,     // il messaggio a cui risponde, in breve
+    testo: string,
+    di-testo: bool,       // si puo' modificare
+    file: string,         // il nome del file, se c'e'
+    estensione: string,   // PDF, ZIP…
+    sotto-file: string,   // quanto pesa, e cosa fa il clic
+    si-vede: bool,        // foto, video o gif: ha un riquadro suo
+    rapporto: float,      // altezza / larghezza di quel riquadro
+    segno: string,        // GIF, ▶, o a che punto e' lo scaricamento
+    ha-foto: bool,
+    foto: image,
+    ora: string,          // con «modificato», se lo e'
+    stato: int,           // 0 ricevuto, 1 in invio, 2 inviato, 3 letto, 4 fallito
+    reazioni: string,
+    mia-reazione: bool,
+    fissato: bool,
+    per-tutti: bool,      // si puo' provare a eliminarlo anche per gli altri
+    inoltrabile: bool,
+}
+
+export global Stato {
+    in property <string> versione;
+    // il menu del tasto destro: su cosa, e dove
+    in-out property <string> menu;                   // messaggio | chat | "" (chiuso)
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <Messaggio> menu-messaggio;
+    in-out property <VoceChat> menu-chat;
+    // «Inoltra»: a chi
+    in-out property <string> inoltra;                // il messaggio; "" = chiuso
+    in property <[VoceChat]> inoltra-chat;
+    callback inoltra-cerca(string);
+    callback inoltra-a(string);
+    in-out property <string> vista: "chat";          // chat | impostazioni
+    in-out property <bool> barra-ridotta;
+    in property <int> servizio: 1;                   // 0 WhatsApp, 1 Telegram
+    in property <int> non-letti-whatsapp;
+    in property <int> non-letti-telegram;
+    in property <[VoceChat]> chat;
+    in property <string> luogo;                      // il nome di cio' che la barra elenca, se non sono le chat
+    in property <int> archiviate;                    // quante, se la riga va mostrata
+    in property <int> archiviate-non-letti;
+    in property <string> elenco-vuoto;
+    in property <string> aperta;                     // l'id della chat aperta; con un argomento, «chat:argomento»
+    in property <string> aperta-gruppo;              // il gruppo dell'argomento aperto
+    in property <string> aperta-nome;
+    in property <string> aperta-iniziali;
+    in property <string> aperta-sotto;
+    in property <bool> aperta-ha-foto;
+    in property <image> aperta-foto;
+    in property <[Messaggio]> messaggi;
+    in property <bool> altri-vecchi;                 // ce ne sono di piu' vecchi da chiedere
+    in-out property <string> cercato;
+    in-out property <string> bozza;
+    // sopra la casella: cosa si sta facendo («Rispondi a…», «Modifica», un file)
+    in property <string> sopra-casella;
+    in property <bool> sopra-ha-foto;
+    in property <image> sopra-foto;
+    // la gif che gira: il suo messaggio, e il quadro da mostrare
+    in property <string> gira;
+    in property <image> quadro;
+    // la foto grande
+    in property <bool> visore;
+    in property <bool> visore-pronto;
+    in property <image> visore-foto;
+    in property <string> visore-detto;
+    in property <string> visore-attesa;
+    in property <bool> visore-video;                 // e' un video, e suona
+    in property <bool> visore-corre;
+    in-out property <bool> visore-muto;
+    in property <float> visore-punto;                // da 0 a 1
+    in property <string> visore-tempo;
+    in property <bool> scarica-foto: true;
+    in property <bool> tieni-file: true;
+    in property <string> spazio;                     // quanto occupano i file
+    in property <string> avviso;                     // un errore, in basso, per qualche secondo
+    // l'accesso
+    in property <string> passo;                      // api | telefono | codice | password | qr | attesa | "" (collegato): del servizio scelto
+    in property <string> passo-detto;
+    in property <string> passo-errore;
+    in property <bool> passo-lavora;
+    in property <bool> senza-rete;
+    in property <bool> ha-qr;                        // c'e' un codice da inquadrare
+    in property <image> qr;
+    in property <bool> whatsapp-dentro;
+    in property <bool> telegram-dentro;
+    // le impostazioni
+    in property <bool> avvisi;
+    in property <bool> suono;
+    in property <bool> resta-acceso;
+    in property <bool> ai-telegram;
+    in property <bool> ai-whatsapp;
+    in property <bool> ai-invia;
+
+    callback scegli-servizio(int);
+    callback apri(string);
+    callback apri-archivio();
+    callback indietro();
+    callback visore-chiudi();
+    callback visore-pausa();
+    callback visore-salta(float);
+    callback visore-suono(bool);
+    callback sguardo();                              // la persona ha cambiato vista
+    callback conta-spazio();
+    callback svuota();
+    callback visore-vai(int);
+    callback visore-cosa(string);
+    callback cerca(string);
+    callback invia(string);
+    callback chiudi();
+    callback su-chat(string, string, bool);          // chat, cosa, valore
+    callback su-messaggio(string, string);           // messaggio, cosa
+    callback togli-sopra();
+    callback allega();
+    callback piu-vecchi();
+    callback entra(string, string, string);          // passo, valore, secondo valore
+    callback apri-sito();
+    callback esci(int);                              // da quale servizio
+    callback interruttore(string, bool);
+    in property <int> giu;                           // cresce quando i messaggi devono tornare in fondo
+}

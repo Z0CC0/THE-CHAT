@@ -1,0 +1,70 @@
+// LE IMPOSTAZIONI: gli interruttori, l'account.
+import { Tema } from "tema.slint";
+import { Stato } from "stato.slint";
+import { Leva, Tasto } from "comuni.slint";
+
+component Voce inherits HorizontalLayout {
+    in property <string> nome;
+    in property <string> scritta;
+    in property <string> detto;
+    in property <bool> accesa;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Text { text: root.scritta; color: Tema.testo; font-size: 14px; font-weight: 700; }
+        Text { text: root.detto; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+    }
+    VerticalLayout { alignment: center; Leva { accesa: root.accesa; cambiata(v) => { Stato.interruttore(root.nome, v); } } }
+}
+
+component Titolo inherits Text { color: Tema.testo-spento; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
+
+// «Esci» si preme due volte.
+component Uscita inherits HorizontalLayout {
+    in property <int> quale;
+    in property <string> nome;
+    in property <string> detto;
+    in property <string> avverte;
+    property <bool> sicuro;
+    spacing: 16px;
+    Text { horizontal-stretch: 1; text: root.sicuro ? root.avverte : root.detto; color: Tema.testo-fioco; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }
+    Tasto { scritta: root.sicuro ? "ESCI DAVVERO" : "ESCI DA " + root.nome; principale: root.sicuro; premuto => { if root.sicuro { root.sicuro = false; Stato.esci(root.quale); } else { root.sicuro = true; } } }
+}
+
+export component Impostazioni inherits Flickable {
+    property <bool> dentro: Stato.telegram-dentro || Stato.whatsapp-dentro;
+    property <bool> sicuro-file;
+    init => { Stato.conta-spazio(); }
+    content-width: self.width;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+        alignment: start;
+        max-width: 720px;
+        Text { text: "IMPOSTAZIONI"; color: Tema.testo; font-size: 20px; font-weight: 800; }
+        Titolo { text: "AVVISI"; }
+        Voce { nome: "avvisi"; scritta: "Avvisi di Windows"; detto: "Un avviso per ogni messaggio nuovo, tranne le chat silenziate e i canali."; accesa: Stato.avvisi; }
+        Voce { nome: "suono"; scritta: "Suono"; detto: "Gli avvisi suonano."; accesa: Stato.suono; }
+        Voce { nome: "resta_acceso"; scritta: "Resta collegato a finestra chiusa"; detto: "Gli avvisi continuano ad arrivare. Spento, chiudendo la finestra si spegne tutto."; accesa: Stato.resta-acceso; }
+        Rectangle { height: 1px; background: Tema.filo-fioco; }
+        Titolo { text: "FILE SUL PC"; }
+        Voce { nome: "scarica_foto"; scritta: "Scarica le foto da sole"; detto: "Spento, vedi un'anteprima sfocata e la foto si scarica solo quando la premi. Video, GIF e documenti aspettano sempre il clic."; accesa: Stato.scarica-foto; }
+        Voce { nome: "tieni_file"; scritta: "Tieni foto e video sul PC"; detto: "Spento, foto, video, GIF e vocali si eliminano dal PC quando lasci la chat: per rivederli si riscaricano. I documenti restano."; accesa: Stato.tieni-file; }
+        if root.dentro: HorizontalLayout {
+            spacing: 16px;
+            Text { horizontal-stretch: 1; text: root.sicuro-file ? "Elimina dal PC foto, video e documenti scaricati, comprese le modifiche che hai fatto ai documenti. Su Telegram restano; WhatsApp li tiene per poco, poi serve il telefono acceso. Premi ancora per eliminare." : Stato.spazio; color: Tema.testo-fioco; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }
+            Tasto { scritta: root.sicuro-file ? "ELIMINA DAVVERO" : "ELIMINA TUTTI"; principale: root.sicuro-file; premuto => { if root.sicuro-file { root.sicuro-file = false; Stato.svuota(); } else { root.sicuro-file = true; } } }
+        }
+        Rectangle { height: 1px; background: Tema.filo-fioco; }
+        Titolo { text: "COSA PUÒ FARE L'AI DAL TERMINALE"; }
+        Voce { nome: "ai_telegram"; scritta: "Leggere Telegram"; detto: "Ciò che l'AI legge esce dal PC, comprese le parole degli altri. I termini di Telegram possono vietarlo: rischi l'accesso all'API."; accesa: Stato.ai-telegram; }
+        Voce { nome: "ai_whatsapp"; scritta: "Leggere WhatsApp"; detto: "Ciò che l'AI legge esce dal PC, comprese le parole degli altri."; accesa: Stato.ai-whatsapp; }
+        Voce { nome: "ai_invia"; scritta: "Inviare da sola"; detto: "Spento, l'AI prepara solo bozze e INVIA lo premi tu. Acceso, può inviare, modificare, reagire ed eliminare."; accesa: Stato.ai-invia; }
+        if root.dentro: Rectangle { height: 1px; background: Tema.filo-fioco; }
+        if root.dentro: Titolo { text: "ACCOUNT"; }
+        if Stato.telegram-dentro: Uscita { quale: 1; nome: "TELEGRAM"; detto: "Telegram è collegato su questo PC."; avverte: "Per rientrare servirà di nuovo il codice. Premi ancora per uscire."; }
+        if Stato.whatsapp-dentro: Uscita { quale: 0; nome: "WHATSAPP"; detto: "WhatsApp è collegato su questo PC. Il telefono va acceso almeno una volta ogni 14 giorni."; avverte: "Le chat di WhatsApp spariscono da questo PC, non dal telefono; per rientrare servirà un altro codice QR. Premi ancora per uscire."; }
+        Text { text: "App non ufficiale. Telegram passa dalla sua API, con TDLib; WhatsApp da whatsmeow, che WhatsApp non autorizza."; color: Tema.testo-spento; font-size: 12px; }
+    }
+}

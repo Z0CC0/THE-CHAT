@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "tdjson-finta"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Un Telegram finto con la stessa interfaccia di TDLib: serve solo alle prove"
+
+[lib]
+name = "tdjson"
+crate-type = ["cdylib"]
+path = "src/lib.rs"

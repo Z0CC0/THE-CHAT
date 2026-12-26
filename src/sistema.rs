@@ -1,0 +1,123 @@
+//! CIO' CHE LA FINESTRA CHIEDE A WINDOWS: angoli, primo piano, una finestra sola, scelta di un file, avvio del motore.
+use std::os::windows::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::ComponentHandle;
+use windows::core::{w, HSTRING};
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
+use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows::Win32::UI::Shell::{FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, EVENT_SYSTEM_FOREGROUND, SW_RESTORE, WINEVENT_OUTOFCONTEXT};
+
+use crate::Principale;
+
+const SENZA_CONSOLE: u32 = 0x0800_0000;
+
+/// Gli angoli tondi di Windows 11, come THE QUANT: a una finestra senza cornice vanno chiesti.
+pub fn angoli_tondi(ui: &Principale) {
+    let manico = ui.window().window_handle();
+    let Ok(h) = manico.window_handle() else { return };
+    if let RawWindowHandle::Win32(h) = h.as_raw() {
+        // SAFETY: la finestra e' viva; il valore vale per tutta la chiamata.
+        unsafe { let _ = DwmSetWindowAttribute(HWND(h.hwnd.get() as *mut _), DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as *const _, 4); }
+    }
+}
+
+/// Chiama `fai` ogni volta che cambia la finestra in primo piano: cosi' non si deve chiedere di continuo.
+/// Da chiamare una volta, nel filo dell'interfaccia: `fai` gira li'.
+pub fn al_cambio_di_finestra(fai: fn()) {
+    static FAI: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+    unsafe extern "system" fn cambiata(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) { if let Some(f) = FAI.get() { f() } }
+    if FAI.set(fai).is_err() { return }
+    // SAFETY: la funzione vale per sempre; l'ascolto finisce col processo.
+    unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(cambiata), 0, 0, WINEVENT_OUTOFCONTEXT) };
+}
+
+pub fn in_primo_piano() -> bool {
+    let mut p = 0;
+    // SAFETY: una finestra nulla lascia `p` a zero.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut p)); p == GetCurrentProcessId() }
+}
+
+/// Vero se questa e' la prima finestra; altrimenti porta davanti quella che c'e'.
+pub fn unica() -> bool {
+    // SAFETY: il nome vale per sempre; il mutex resta aperto finche' vive il processo.
+    unsafe {
+        let Ok(_m) = CreateMutexW(None, false, w!("Local\\THE CHAT finestra")) else { return true };
+        if GetLastError() != ERROR_ALREADY_EXISTS { return true }
+        if let Ok(h) = FindWindowW(None, w!("THE CHAT")) { let _ = ShowWindow(h, SW_RESTORE); let _ = SetForegroundWindow(h); }
+        false
+    }
+}
+
+/// Il motore accanto a questo programma, senza finestra di console. Sa di essere nato da qui: si spegne con la finestra.
+pub fn avvia_motore() {
+    let exe = std::env::current_exe().unwrap_or_default().with_file_name("thechat-engine.exe");
+    let _ = Command::new(exe).env("THECHAT_FINESTRA", "1").creation_flags(SENZA_CONSOLE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+
+/// Il dialogo di Windows per scegliere un file. Da un filo suo: resta aperto finche' la persona sceglie.
+pub fn scegli_file() -> Option<String> {
+    // SAFETY: COM si apre e si chiude in questo filo; il testo si copia prima di liberarlo.
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+        let scelto = (|| -> windows::core::Result<String> {
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.Show(FindWindowW(None, w!("THE CHAT")).ok())?;
+            let p = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let t = p.to_string()?;
+            CoTaskMemFree(Some(p.0 as *const _));
+            Ok(t)
+        })();
+        CoUninitialize();
+        scelto.ok()
+    }
+}
+
+/// Il dialogo «Salva con nome». Da un filo suo, come `scegli_file`.
+pub fn scegli_dove(nome: &str) -> Option<String> {
+    // SAFETY: come in `scegli_file`.
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+        let scelto = (|| -> windows::core::Result<String> {
+            let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.SetFileName(&HSTRING::from(nome))?;
+            d.Show(FindWindowW(None, w!("THE CHAT")).ok())?;
+            let p = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let t = p.to_string()?;
+            CoTaskMemFree(Some(p.0 as *const _));
+            Ok(t)
+        })();
+        CoUninitialize();
+        scelto.ok()
+    }
+}
+
+/// Scrive accanto al file che viene da internet, come fanno i browser: Office lo apre in visualizzazione protetta,
+/// e Windows avvisa prima di avviare un programma. La copia salvata altrove lo porta con se'.
+pub fn da_internet(p: &Path) {
+    let mut segno = p.as_os_str().to_owned();
+    segno.push(":Zone.Identifier");
+    let _ = std::fs::write(segno, "[ZoneTransfer]\r\nZoneId=3\r\n");
+}
+
+pub fn mostra_nella_cartella(p: &Path) {
+    if p.is_file() { let _ = Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn(); }
+}
+
+/// Foto, video, audio e documenti senza macro si aprono col programma di Windows. Tutto il resto si mostra nella sua
+/// cartella: un file arrivato in una chat puo' essere un programma, e non deve partire con un clic.
+pub fn apri_file(p: &Path) {
+    const DA_APRIRE: [&str; 21] = ["jpg", "jpeg", "png", "webp", "gif", "mp4", "mov", "webm", "mp3", "m4a", "ogg", "oga", "pdf", "txt", "csv", "docx", "xlsx", "pptx", "odt", "ods", "zip"];
+    if !p.is_file() { return }
+    da_internet(p);
+    let sicuro = p.extension().is_some_and(|e| DA_APRIRE.iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if sicuro { let _ = Command::new("explorer.exe").arg(p).spawn(); } else { mostra_nella_cartella(p) }
+}
+
+pub fn apri_sito(url: &str) { let _ = Command::new("explorer.exe").arg(url).spawn(); }

@@ -1,0 +1,40 @@
+// L'ACCESSO al servizio scelto, un passo alla volta. Cio' che si scrive va a Telegram e non si conserva qui;
+// a WhatsApp si entra inquadrando un codice col telefono.
+import { Tema } from "tema.slint";
+import { Stato } from "stato.slint";
+import { Campo, Tasto } from "comuni.slint";
+
+export component Accesso inherits Rectangle {
+    property <string> passo: Stato.passo;
+    changed passo => { uno.testo = ""; due.testo = ""; if Stato.passo != "qr" && Stato.passo != "attesa" { uno.prendi(); } }
+    property <bool> scrive: Stato.passo != "attesa" && Stato.passo != "qr";
+    property <string> nome: Stato.servizio == 0 ? "WHATSAPP" : "TELEGRAM";
+    function manda() { if !Stato.passo-lavora && uno.testo != "" { Stato.entra(Stato.passo, uno.testo, due.testo); } }
+    VerticalLayout {
+        width: min(420px, parent.width - 48px);
+        x: (parent.width - self.width) / 2;
+        alignment: center;
+        spacing: 12px;
+        Text { text: Stato.passo == "attesa" ? root.nome : "COLLEGA " + root.nome; color: Tema.testo; font-size: 20px; font-weight: 800; horizontal-alignment: center; }
+        Text { text: Stato.passo-detto; color: Tema.testo-fioco; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
+        if Stato.passo == "api": HorizontalLayout { alignment: center; Tasto { scritta: "APRI MY.TELEGRAM.ORG"; principale: false; premuto => { Stato.apri-sito(); } } }
+        uno := Campo {
+            visible: root.scrive;
+            height: root.scrive ? 40px : 0px;
+            segnaposto: Stato.passo == "api" ? "api_id" : Stato.passo == "telefono" ? "+39 333 1234567" : Stato.passo == "codice" ? "Codice" : "Password";
+            segreto: Stato.passo == "password";
+            inviato => { if Stato.passo == "api" { due.prendi(); } else { root.manda(); } }
+        }
+        due := Campo {
+            visible: Stato.passo == "api";
+            height: Stato.passo == "api" ? 40px : 0px;
+            segnaposto: "api_hash";
+            segreto: true;
+            inviato => { root.manda(); }
+        }
+        if Stato.passo-errore != "": Text { text: Stato.passo-errore; color: Tema.rosso-errore; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
+        if Stato.passo == "qr" && Stato.ha-qr: HorizontalLayout { alignment: center; Rectangle { width: 300px; height: 300px; border-radius: Tema.raggio; clip: true; background: white; Image { width: 100%; height: 100%; source: Stato.qr; image-rendering: pixelated; } } }
+        if Stato.passo == "qr" && !Stato.ha-qr: HorizontalLayout { alignment: center; Tasto { scritta: Stato.passo-lavora ? "UN MOMENTO…" : "MOSTRA IL CODICE QR"; fermo: Stato.passo-lavora; premuto => { Stato.entra("qr", "", ""); } } }
+        if root.scrive: HorizontalLayout { alignment: center; Tasto { scritta: Stato.passo-lavora ? "UN MOMENTO…" : "AVANTI"; fermo: Stato.passo-lavora; premuto => { root.manda(); } } }
+    }
+}

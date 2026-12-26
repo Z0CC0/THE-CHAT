@@ -1,0 +1,344 @@
+// LA CHAT APERTA: chi e', i messaggi, la casella per scrivere.
+import { Tema } from "tema.slint";
+import { Stato, Messaggio } from "stato.slint";
+import { Tondo, Detto } from "comuni.slint";
+import { Tocco } from "menu.slint";
+import { Spunta, Spunte, IconaPiu, IconaIndietro, IconaAvanti, IconaChiudi, IconaCorri, IconaPausa, IconaSuono } from "icone.slint";
+
+component Fumetto inherits VerticalLayout {
+    in property <Messaggio> m;
+    in property <length> largo;       // quanto spazio c'e'
+    function menu(x: length, y: length) { Stato.menu-messaggio = root.m; Stato.menu-x = x; Stato.menu-y = y; Stato.menu = "messaggio"; }
+    spacing: 8px;
+    if root.m.giorno != "": Text { text: root.m.giorno; color: Tema.testo-spento; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; height: 24px; }
+    HorizontalLayout {
+        alignment: root.m.mio ? end : start;
+            Rectangle {
+                property <length> coda: ora.preferred-width + (root.m.mio ? 20px : 0px) + 12px;
+                // mai piu' alta di 360: una foto in piedi si stringe
+                property <length> foto-larga: root.m.si-vede ? min(320px, root.largo * 0.6 - 28px, 360px / max(0.1, root.m.rapporto)) : 0px;
+                property <bool> scheda: root.m.file != "" && !root.m.si-vede;
+                width: min(root.largo * 0.6, max(root.m.si-vede ? 0px : testo.preferred-width + self.coda, autore.preferred-width, min(risposta.preferred-width + 10px, 320px), self.scheda ? max(nome-file.preferred-width, peso.preferred-width) + 52px : 0px, reazioni.preferred-width, self.foto-larga) + 28px);
+                border-width: 1px;
+                border-radius: Tema.raggio-m;
+                border-color: root.m.stato == 4 ? Tema.rosso-errore : root.m.mio ? transparent : Tema.filo-pillola;
+                background: root.m.mio ? Tema.velo-10 : transparent;
+        Tocco { destro(x, y) => { root.menu(x, y); } }
+        Rectangle {
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    autore := Text { visible: root.m.autore != ""; height: root.m.autore != "" ? 18px : 0px; text: root.m.autore; color: Tema.testo-fioco; font-size: 12px; font-weight: 700; overflow: elide; }
+                    Rectangle {
+                        height: root.m.risposta != "" ? 22px : 0px;
+                        visible: root.m.risposta != "";
+                        Rectangle { x: 0px; y: 1px; width: 2px; height: 15px; background: Tema.rosso; }
+                        risposta := Text { x: 10px; y: 0px; width: parent.width - 10px; text: root.m.risposta; color: Tema.testo-fioco; font-size: 12px; overflow: elide; }
+                    }
+                    // FOTO, VIDEO E GIF
+                    if root.m.si-vede: Rectangle {
+                        property <bool> gira: Stato.gira == root.m.id;
+                        height: riquadro.height + 8px;
+                        riquadro := Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: foto-larga;
+                            height: max(60px, self.width * root.m.rapporto);
+                            border-radius: Tema.raggio-p;
+                            clip: true;
+                            background: Tema.velo-07;
+                            if root.m.ha-foto || gira: Image { width: 100%; height: 100%; source: gira ? Stato.quadro : root.m.foto; image-fit: contain; }
+                            if root.m.segno != "" && !gira: Rectangle {
+                                width: max(44px, segno.preferred-width + 24px);
+                                height: 32px;
+                                border-radius: 16px;
+                                background: #000000b0;
+                                segno := Text { text: root.m.segno; color: Tema.bianco; font-size: 12.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        Tocco { mouse-cursor: pointer; clicked => { Stato.su-messaggio(root.m.id, "apri"); } destro(x, y) => { root.menu(x, y); } }
+                    }
+                    Rectangle {
+                        // UN DOCUMENTO: il tipo (o la sua prima pagina), il nome, quanto pesa e cosa fa il clic
+                        visible: scheda;
+                        height: scheda ? 48px : 0px;
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: 40px;
+                            height: 40px;
+                            border-radius: Tema.raggio;
+                            clip: true;
+                            background: Tema.velo-14;
+                            if root.m.ha-foto && scheda: Image { width: 100%; height: 100%; source: root.m.foto; image-fit: cover; }
+                            if !root.m.ha-foto: Text { text: root.m.estensione; color: Tema.bianco; font-size: root.m.estensione.character-count > 4 ? 9px : 11px; font-weight: 700; }
+                        }
+                        nome-file := Text { x: 52px; y: 2px; width: parent.width - 52px; text: root.m.file; color: Tema.testo; font-size: 13px; font-weight: 700; overflow: elide; }
+                        peso := Text { x: 52px; y: 21px; width: parent.width - 52px; text: root.m.sotto-file; color: Tema.testo-fioco; font-size: 12px; overflow: elide; }
+                        Tocco { mouse-cursor: pointer; clicked => { Stato.su-messaggio(root.m.id, "apri"); } destro(x, y) => { root.menu(x, y); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        testo := Text { horizontal-stretch: 1; text: root.m.testo; color: Tema.testo; font-size: 14px; wrap: word-wrap; }
+                        VerticalLayout {
+                            alignment: end;
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: 5px;
+                                ora := Text { text: root.m.ora; color: root.m.stato == 4 ? Tema.rosso-errore : Tema.testo-fioco; font-family: Tema.mono; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                                if root.m.stato == 2: Spunta { colore: Tema.testo-fioco; }
+                                if root.m.stato == 3: Spunte { colore: Tema.testo-fioco; }
+                            }
+                        }
+                    }
+                    reazioni := Text { visible: root.m.reazioni != ""; height: root.m.reazioni != "" ? 22px : 0px; text: root.m.reazioni; color: Tema.testo-fioco; font-size: 12px; vertical-alignment: bottom; }
+                }
+        }
+            }
+    }
+}
+
+component TastoVisore inherits Rectangle {
+    callback premuto();
+    in property <string> detto;
+    out property <color> colore: tocco.has-hover ? Tema.bianco : Tema.testo-fioco;
+    width: 36px;
+    height: 36px;
+    border-radius: Tema.raggio;
+    background: tocco.has-hover ? Tema.velo-14 : transparent;
+    Detto { testo: root.detto; }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuto(); } }
+    @children
+}
+
+/// LA FOTO GRANDE, o il video, al posto della chat. Esc o un clic fuori chiudono, le frecce cambiano, lo spazio ferma il video.
+export component Visore inherits Rectangle {
+    background: Tema.nero;
+    init => { tasti.focus(); }
+    tasti := FocusScope {
+        key-pressed(t) => {
+            if t.text == Key.Escape { Stato.visore-chiudi(); return accept; }
+            if t.text == " " && Stato.visore-video { Stato.visore-pausa(); return accept; }
+            if t.text == Key.LeftArrow { Stato.visore-vai(-1); return accept; }
+            if t.text == Key.RightArrow { Stato.visore-vai(1); return accept; }
+            return reject;
+        }
+    }
+    TouchArea { clicked => { Stato.visore-chiudi(); } }
+    if Stato.visore-foto.width > 0: Image {
+        x: 64px;
+        y: 62px;
+        width: parent.width - 128px;
+        height: parent.height - (Stato.visore-video ? 122px : 86px);
+        opacity: Stato.visore-pronto ? 1 : 0.5;
+        source: Stato.visore-foto;
+        // una foto piccola resta piccola
+        image-fit: !Stato.visore-video && Stato.visore-pronto && self.source.width * 1px < self.width && self.source.height * 1px < self.height ? preserve : contain;
+        if Stato.visore-video: TouchArea { mouse-cursor: pointer; clicked => { Stato.visore-pausa(); } }
+    }
+    if !Stato.visore-pronto: Rectangle {
+        width: attesa.preferred-width + 28px;
+        height: 34px;
+        border-radius: 17px;
+        background: #000000b0;
+        attesa := Text { text: Stato.visore-attesa; color: Tema.bianco; font-size: 14px; font-weight: 700; }
+    }
+    // LA BARRA DEL VIDEO
+    if Stato.visore-video: HorizontalLayout {
+        y: parent.height - 52px;
+        height: 44px;
+        padding-left: 64px;
+        padding-right: 64px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; corri := TastoVisore { detto: Stato.visore-corre ? "Pausa" : "Riprendi"; premuto => { Stato.visore-pausa(); }
+            if Stato.visore-corre: IconaPausa { colore: corri.colore; misura: 20px; }
+            if !Stato.visore-corre: IconaCorri { colore: corri.colore; misura: 20px; }
+        } }
+        barra := Rectangle {
+            horizontal-stretch: 1;
+            Rectangle { height: 4px; border-radius: 2px; background: Tema.velo-14; }
+            Rectangle { x: 0px; width: parent.width * clamp(Stato.visore-punto, 0, 1); height: 4px; border-radius: 2px; background: Tema.rosso; }
+            Rectangle { x: (parent.width - self.width) * clamp(Stato.visore-punto, 0, 1); width: 12px; height: 12px; border-radius: 6px; background: Tema.bianco; }
+            salta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Stato.visore-salta(self.mouse-x / self.width); }
+                moved => { if self.pressed { Stato.visore-salta(self.mouse-x / self.width); } }
+            }
+        }
+        Text { text: Stato.visore-tempo; min-width: 84px; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px; vertical-alignment: center; horizontal-alignment: right; }
+        VerticalLayout { alignment: center; suono := TastoVisore { detto: Stato.visore-muto ? "Riaccendi il suono" : "Togli il suono"; premuto => { Stato.visore-muto = !Stato.visore-muto; Stato.visore-suono(Stato.visore-muto); } IconaSuono { muto: Stato.visore-muto; colore: suono.colore; misura: 20px; } } }
+    }
+    HorizontalLayout {
+        y: 0px;
+        height: 62px;
+        padding-left: 20px;
+        padding-right: 13px;
+        spacing: 8px;
+        Text { horizontal-stretch: 1; text: Stato.visore-detto; color: Tema.testo-fioco; font-size: 13px; overflow: elide; vertical-alignment: center; }
+        for v in [{ s: "Apri fuori", c: "apri-fuori" }, { s: "Salva…", c: "salva" }]: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: scritta.preferred-width + 24px;
+                height: 32px;
+                border-width: 1px;
+                border-color: sopra.has-hover ? Tema.filo : Tema.filo-pillola;
+                border-radius: Tema.raggio;
+                scritta := Text { text: v.s; color: Tema.testo; font-size: 12.5px; font-weight: 700; }
+                sopra := TouchArea { mouse-cursor: pointer; clicked => { Stato.visore-cosa(v.c); } }
+            }
+        }
+        VerticalLayout { alignment: center; chiudi := TastoVisore { detto: "Chiudi"; premuto => { Stato.visore-chiudi(); } IconaChiudi { colore: chiudi.colore; misura: 18px; } } }
+    }
+    prima := TastoVisore { x: 14px; y: (parent.height - self.height) / 2; detto: "Prima"; premuto => { Stato.visore-vai(-1); } IconaIndietro { colore: prima.colore; misura: 22px; } }
+    dopo := TastoVisore { x: parent.width - 50px; y: (parent.height - self.height) / 2; detto: "Dopo"; premuto => { Stato.visore-vai(1); } IconaAvanti { colore: dopo.colore; misura: 22px; } }
+}
+
+export component Conversazione inherits VerticalLayout {
+    init => { campo.focus(); }
+    property <string> sopra: Stato.sopra-casella;
+    changed sopra => { campo.focus(); }
+    property <int> giu: Stato.giu;
+    changed giu => { vista.attaccata = true; vista.chiesti = false; vista.in-fondo(); }
+    property <string> quale: Stato.aperta;
+    changed quale => { vista.attaccata = true; vista.chiesti = false; vista.in-fondo(); campo.focus(); }
+    // IN TESTA
+    Rectangle {
+        height: 62px;
+        HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 12px;
+            VerticalLayout { alignment: center; Tondo { iniziali: Stato.aperta-iniziali; ha-foto: Stato.aperta-ha-foto; foto: Stato.aperta-foto; } }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text { text: Stato.aperta-nome; color: Tema.testo; font-size: 15px; font-weight: 700; overflow: elide; }
+                Text { text: Stato.aperta-sotto; color: Tema.testo-fioco; font-size: 12px; overflow: elide; }
+            }
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo-pillola; }
+    }
+    // I MESSAGGI: dal basso, e l'ultimo resta in vista
+    vista := Flickable {
+        // misure date a mano: quelle dei messaggi dipendono dalla larghezza della vista, non il contrario
+        min-width: 0px;
+        preferred-width: 0px;
+        max-width: 100000px;
+        horizontal-stretch: 1;
+        min-height: 0px;
+        preferred-height: 0px;
+        max-height: 100000px;
+        vertical-stretch: 1;
+        content-width: self.width;
+        content-height: max(self.height, dentro.preferred-height);
+        // in fondo si resta in fondo; leggendo piu' su non ci si muove; chiedendone di piu' vecchi resta fermo cio' che si legge
+        property <bool> attaccata: true;
+        property <bool> chiesti;
+        property <length> dal-fondo;
+        function in-fondo() { self.content-y = min(0px, self.height - self.content-height); }
+        function sistema() {
+            if self.attaccata { self.in-fondo(); }
+            else if self.chiesti { self.content-y = min(0px, self.height - self.content-height + self.dal-fondo); self.chiesti = false; }
+        }
+        changed content-height => { self.sistema(); }
+        changed height => { self.sistema(); }
+        flicked => {
+            self.dal-fondo = self.content-height + self.content-y - self.height;
+            self.attaccata = self.dal-fondo < 8px;
+            if self.content-y > -40px && !self.attaccata && Stato.altri-vecchi && !self.chiesti { self.chiesti = true; Stato.piu-vecchi(); }
+        }
+        dentro := VerticalLayout {
+            width: vista.width;
+            height: vista.content-height;
+            padding: 20px;
+            spacing: 8px;
+            alignment: end;
+            for messaggio in Stato.messaggi: Fumetto { m: messaggio; largo: vista.width - 40px; }
+        }
+    }
+    // COSA SI STA FACENDO: rispondere, modificare, allegare
+    if Stato.sopra-casella != "": Rectangle {
+        height: Stato.sopra-ha-foto ? 84px : 36px;
+        Rectangle { y: 0px; height: 1px; background: Tema.filo-pillola; }
+        HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 12px;
+            if Stato.sopra-ha-foto: VerticalLayout {
+                alignment: center;
+                Rectangle { width: 60px; height: 60px; border-radius: Tema.raggio; clip: true; Image { width: 100%; height: 100%; source: Stato.sopra-foto; image-fit: cover; } }
+            }
+            Text { horizontal-stretch: 1; text: Stato.sopra-casella; color: Tema.testo-fioco; font-size: 12.5px; overflow: elide; vertical-alignment: center; }
+            Text { text: "Annulla"; color: annulla.has-hover ? Tema.bianco : Tema.testo-spento; font-size: 12.5px; font-weight: 700; vertical-alignment: center; annulla := TouchArea { mouse-cursor: pointer; clicked => { Stato.togli-sopra(); } } }
+        }
+    }
+    // LA CASELLA: cresce fino a cinque righe; Invio manda, Maiusc+Invio va a capo
+    Rectangle {
+        height: casella.height + 28px;
+        Rectangle { y: 0px; height: 1px; background: Tema.filo-pillola; }
+        piu := Rectangle {
+            x: 20px;
+            y: casella.y + casella.height - 40px;
+            width: 40px;
+            height: 40px;
+            border-width: 1px;
+            border-color: Tema.filo-pillola;
+            border-radius: Tema.raggio;
+            IconaPiu { colore: sul-piu.has-hover ? Tema.bianco : Tema.testo-fioco; }
+            Detto { testo: "Allega una foto o un file"; }
+            sul-piu := TouchArea { mouse-cursor: pointer; clicked => { Stato.allega(); } }
+        }
+        casella := Rectangle {
+            x: 70px;
+            y: 14px;
+            width: parent.width - 70px - 20px - tasto.width - 10px;
+            height: clamp(campo.preferred-height + 22px, 40px, 118px);
+            border-width: 1px;
+            border-color: campo.has-focus ? Tema.filo : Tema.filo-scatola;
+            border-radius: Tema.raggio;
+            clip: true;
+            TouchArea { mouse-cursor: text; clicked => { campo.focus(); } }
+            scorre := Flickable {
+                x: 14px;
+                y: 11px;
+                width: parent.width - 28px;
+                height: parent.height - 22px;
+                content-width: self.width;
+                content-height: max(self.height, campo.preferred-height);
+                campo := TextInput {
+                    width: scorre.width;
+                    height: scorre.content-height;
+                    text <=> Stato.bozza;
+                    color: Tema.testo;
+                    font-size: 14px;
+                    single-line: false;
+                    wrap: word-wrap;
+                    selection-background-color: #ffffff40;
+                    selection-foreground-color: Tema.bianco;
+                    cursor-position-changed(p) => {
+                        if p.y < -scorre.content-y { scorre.content-y = -p.y; }
+                        else if p.y + 18px > scorre.height - scorre.content-y { scorre.content-y = scorre.height - p.y - 18px; }
+                    }
+                    key-pressed(t) => {
+                        if t.text == Key.Return && !t.modifiers.shift { Stato.invia(self.text); return accept; }
+                        return reject;
+                    }
+                }
+            }
+            if Stato.bozza == "": Text { x: 14px; text: "Scrivi un messaggio…"; color: Tema.testo-spento; font-size: 14px; vertical-alignment: center; }
+        }
+        tasto := Rectangle {
+            x: parent.width - self.width - 20px;
+            y: casella.y + casella.height - 40px;
+            width: 81px;
+            height: 40px;
+            border-radius: Tema.raggio;
+            background: tocco.has-hover ? Tema.rosso-sopra : Tema.rosso;
+            Text { text: "INVIA"; color: Tema.bianco; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            tocco := TouchArea { mouse-cursor: pointer; clicked => { Stato.invia(Stato.bozza); campo.focus(); } }
+        }
+    }
+}

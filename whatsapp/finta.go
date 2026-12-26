@@ -1,0 +1,310 @@
+//go:build finta
+
+package main
+
+// WHATSAPP FINTO per le prove: stessa strada delle novita' vere, nessuna rete. Si costruisce con `-tags finta`.
+//   THECHAT_WAFINTA_LOG  file in cui scrive cio' che «manda»      THECHAT_WAFINTA_QR  secondi prima che il codice sia «inquadrato»
+//   THECHAT_WAFINTA_FOTO una foto da usare nei messaggi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
+	"go.mau.fi/whatsmeow/proto/waAdv"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+)
+
+type reteFinta struct {
+	p     *Ponte
+	m     sync.Mutex
+	n     int
+	dati  map[string][]byte
+	letto bool
+}
+
+func finta(p *Ponte) { p.rete = &reteFinta{p: p, dati: map[string][]byte{}} }
+
+func (r *reteFinta) nota(cosa string, a ...any) {
+	r.m.Lock()
+	defer r.m.Unlock()
+	f, e := os.OpenFile(os.Getenv("THECHAT_WAFINTA_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if e != nil {
+		return
+	}
+	defer f.Close()
+	b, _ := json.Marshal(append([]any{cosa}, a...))
+	f.Write(append(b, '\n'))
+}
+
+func pn(n string) types.JID  { return types.NewJID(n, types.DefaultUserServer) }
+func lid(n string) types.JID { return types.NewJID(n, types.HiddenUserServer) }
+
+var (
+	mio    = pn("390000000001")
+	marta  = pn("390000000002")
+	luca   = pn("390000000003")
+	lucaN  = lid("770000000003")
+	nadia  = pn("390000000004")
+	ignoto = lid("770000000009")
+	gita   = types.NewJID("120000000000000001", types.GroupServer)
+)
+
+func (r *reteFinta) GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error) {
+	c := make(chan whatsmeow.QRChannelItem, 4)
+	s, _ := strconv.ParseFloat(os.Getenv("THECHAT_WAFINTA_QR"), 64)
+	go func() {
+		defer close(c)
+		c <- whatsmeow.QRChannelItem{Event: "code", Code: "https://wa.me/settings/linked_devices#2@PROVAprovaPROVAprovaPROVAprova,CODICEfintoCODICEfintoCODICEfinto=,NIENTEveroNIENTEveroNIENTEvero=,1234567890"}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Duration(s * float64(time.Second))):
+		}
+		c <- whatsmeow.QRChannelSuccess
+		d := r.p.cli.Store
+		d.ID, d.LID, d.PushName = new(types.NewADJID(mio.User, 0, 7)), lid("770000000001"), "Prova"
+		d.Account = &waAdv.ADVSignedDeviceIdentity{Details: []byte{1}, AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64)}
+		if e := d.Save(sfondo); e != nil {
+			r.nota("errore", e.Error())
+		}
+		r.p.novita(&events.Connected{})
+		r.racconta()
+	}()
+	return c, nil
+}
+
+func (r *reteFinta) Connect() error {
+	if r.p.cli.Store.ID != nil {
+		go func() { r.p.novita(&events.Connected{}); r.p.novita(&events.OfflineSyncCompleted{}) }()
+	}
+	return nil
+}
+
+func (r *reteFinta) web(chat, chi types.JID, id string, fa time.Duration, m *waE2E.Message) *waHistorySync.HistorySyncMsg {
+	k := &waCommon.MessageKey{RemoteJID: new(chat.String()), FromMe: new(chi == mio), ID: &id}
+	if chat.Server == types.GroupServer && chi != mio {
+		k.Participant = new(chi.String())
+	}
+	return &waHistorySync.HistorySyncMsg{Message: &waWeb.WebMessageInfo{Key: k, Message: m, MessageTimestamp: new(uint64(time.Now().Add(-fa).Unix())), Status: waWeb.WebMessageInfo_READ.Enum()}}
+}
+
+func di(t string) *waE2E.Message { return &waE2E.Message{Conversation: &t} }
+
+func disegno(l, h int) []byte {
+	i := image.NewRGBA(image.Rect(0, 0, l, h))
+	for y := range h {
+		for x := range l {
+			i.Set(x, y, color.RGBA{uint8(60 + 120*x/l), uint8(120 + 80*y/h), 180, 255})
+		}
+	}
+	var b bytes.Buffer
+	jpeg.Encode(&b, i, nil)
+	return b.Bytes()
+}
+
+func (r *reteFinta) fotoMsg(did string) *waE2E.Message {
+	b, e := os.ReadFile(os.Getenv("THECHAT_WAFINTA_FOTO"))
+	if e != nil {
+		b = disegno(800, 600)
+	}
+	_, l, h, mini := preparaFoto(b)
+	u, _ := r.Upload(sfondo, b, whatsmeow.MediaImage)
+	return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: &did, Mimetype: new("image/jpeg"), Width: new(uint32(l)), Height: new(uint32(h)), JPEGThumbnail: mini, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileSHA256: u.FileSHA256, FileEncSHA256: u.FileEncSHA256, FileLength: &u.FileLength}}
+}
+
+// racconta: cio' che manda un telefono appena collegato.
+func (r *reteFinta) racconta() {
+	s := r.p.cli.Store
+	s.LIDs.PutLIDMapping(sfondo, lucaN, luca)
+	s.Contacts.PutContactName(sfondo, marta, "Marta", "Marta Esempio")
+	s.Contacts.PutContactName(sfondo, nadia, "Nadia", "Nadia Prova")
+	s.Contacts.PutPushName(sfondo, luca, "Luca V.")
+	doc, _ := r.Upload(sfondo, bytes.Repeat([]byte("orario;treno\n"), 9000), whatsmeow.MediaDocument)
+	vecchia := r.fotoMsg("la torta")
+	r.m.Lock()
+	r.dati["/v/vecchia"] = r.dati[vecchia.ImageMessage.GetDirectPath()]
+	r.m.Unlock()
+	vecchia.ImageMessage.DirectPath = new("/v/vecchia")
+	h := &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_INITIAL_BOOTSTRAP.Enum(), Conversations: []*waHistorySync.Conversation{
+		{ID: new(marta.String()), UnreadCount: new(uint32(1)), Pinned: new(uint32(time.Now().Unix())), Messages: []*waHistorySync.HistorySyncMsg{
+			r.web(marta, marta, "M5", 5*time.Minute, di("Ci vediamo alle 8 in stazione?")),
+			r.web(marta, mio, "M4", 9*time.Minute, di("Perfetto, ho preso i biglietti")),
+			r.web(marta, marta, "M3", 10*time.Minute, r.fotoMsg("Il lago ieri sera")),
+			r.web(marta, marta, "M2", 26*time.Hour, &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{FileName: new("orari.csv"), Mimetype: new("text/csv"), DirectPath: &doc.DirectPath, MediaKey: doc.MediaKey, FileSHA256: doc.FileSHA256, FileEncSHA256: doc.FileEncSHA256, FileLength: &doc.FileLength}}),
+			r.web(marta, marta, "M1", 27*time.Hour, di("Ti mando gli orari")),
+		}},
+		{ID: new(gita.String()), Name: new("Gita al lago"), Messages: []*waHistorySync.HistorySyncMsg{
+			r.web(gita, lucaN, "G3", 30*time.Minute, &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: new("@390000000002 porti tu i panini?"), ContextInfo: &waE2E.ContextInfo{MentionedJID: []string{marta.String()}, StanzaID: new("G2"), Participant: new(marta.String())}}}),
+			r.web(gita, marta, "G2", 40*time.Minute, di("Io ci sono")),
+			r.web(gita, mio, "G1", 50*time.Minute, di("Chi viene domenica?")),
+		}},
+		{ID: new(luca.String()), LidJID: new(lucaN.String()), Messages: []*waHistorySync.HistorySyncMsg{r.web(luca, luca, "L1", 3*time.Hour, di("Domani ti richiamo"))}},
+		{ID: new(nadia.String()), Archived: new(true), Messages: []*waHistorySync.HistorySyncMsg{r.web(nadia, mio, "N1", 90*24*time.Hour, di("Buon compleanno!")), r.web(nadia, nadia, "N0", 91*24*time.Hour, vecchia)}},
+		{ID: new(ignoto.String()), Messages: []*waHistorySync.HistorySyncMsg{r.web(ignoto, ignoto, "X1", 200*time.Hour, di("Salve, è ancora in vendita?"))}},
+		{ID: new("status@broadcast"), Messages: []*waHistorySync.HistorySyncMsg{r.web(marta, marta, "S1", time.Hour, di("uno stato"))}},
+	}}
+	r.p.novita(&events.HistorySync{Data: h})
+	if n, _ := strconv.Atoi(os.Getenv("THECHAT_WAFINTA_TANTI")); n > 0 { // una storia lunga, per misurare la memoria
+		var v []*waHistorySync.HistorySyncMsg
+		for i := range n {
+			x := di(fmt.Sprintf("messaggio numero %d, con un testo lungo come tanti altri che si scrivono ogni giorno", i))
+			if i%15 == 0 {
+				x = r.fotoMsg("una foto")
+			}
+			v = append(v, r.web(nadia, nadia, fmt.Sprintf("T%d", i), time.Duration(n-i)*time.Minute+91*24*time.Hour, x))
+		}
+		r.p.novita(&events.HistorySync{Data: &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_RECENT.Enum(), Conversations: []*waHistorySync.Conversation{{ID: new(nadia.String()), Messages: v}}}})
+	}
+	r.p.novita(&events.OfflineSyncCompleted{})
+	r.p.novita(&events.PushName{JID: luca, NewPushName: "Luca V."})
+	r.p.novita(&events.Message{Info: r.info(marta, marta, "R1"), Message: &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Key: &waCommon.MessageKey{ID: new("M4")}, Text: new("❤️")}}})
+	r.p.novita(&events.Message{Info: r.info(gita, marta, "V1"), IsViewOnce: true, Message: r.fotoMsg("")})
+}
+
+func (r *reteFinta) info(chat, chi types.JID, id string) types.MessageInfo {
+	return types.MessageInfo{ID: id, Timestamp: time.Now(), MessageSource: types.MessageSource{Chat: chat, Sender: chi, IsFromMe: chi == mio, IsGroup: chat.Server == types.GroupServer}}
+}
+
+func (r *reteFinta) id() string {
+	r.m.Lock()
+	defer r.m.Unlock()
+	r.n++
+	return fmt.Sprintf("E%d-%d", time.Now().UnixNano(), r.n)
+}
+
+func (r *reteFinta) SendMessage(_ context.Context, j types.JID, m *waE2E.Message, x ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error) {
+	id := ""
+	if len(x) > 0 {
+		id = x[0].ID
+	}
+	r.nota("messaggio", j.String(), id, m)
+	t := estrai(m)
+	if t != nil && strings.Contains(t.testo, "RIFIUTA") {
+		return whatsmeow.SendResponse{}, errors.New("rifiutato dalla prova")
+	}
+	time.Sleep(150 * time.Millisecond)
+	if t != nil && id != "" {
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			chi := j
+			if j.Server == types.GroupServer {
+				chi = marta
+			}
+			r.p.novita(&events.Receipt{MessageSource: types.MessageSource{Chat: j, Sender: chi, IsGroup: j.Server == types.GroupServer}, MessageIDs: []string{id}, Type: types.ReceiptTypeRead, Timestamp: time.Now()})
+			switch t.testo {
+			case "SPARISCI": // un messaggio che poi viene cambiato, e uno che viene tolto
+				a, b := r.id(), r.id()
+				r.p.novita(&events.Message{Info: r.info(j, chi, a), Message: di("prima stesura")})
+				r.p.novita(&events.Message{Info: r.info(j, chi, b), Message: di("da togliere")})
+				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), Key: &waCommon.MessageKey{ID: &a}, EditedMessage: di("seconda stesura")}}})
+				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: &b}}}})
+			case "FISSA":
+				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: &waE2E.Message{PinInChatMessage: &waE2E.PinInChatMessage{Type: waE2E.PinInChatMessage_PIN_FOR_ALL.Enum(), Key: &waCommon.MessageKey{ID: &id}}}})
+			case "TELEFONO": // la persona toglie il collegamento dal telefono
+				r.p.novita(&events.LoggedOut{Reason: events.ConnectFailureLoggedOut})
+			case "NASCOSTO": // scopre che uno sconosciuto e' Nadia
+				r.p.cli.Store.LIDs.PutLIDMapping(sfondo, ignoto, nadia)
+				r.p.novita(&events.Message{Info: r.info(ignoto, ignoto, r.id()), Message: di("sono Nadia")})
+			default:
+				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: di("eco: " + t.testo)})
+			}
+		}()
+	}
+	return whatsmeow.SendResponse{Timestamp: time.Now(), ID: id}, nil
+}
+
+func (r *reteFinta) Upload(_ context.Context, b []byte, _ whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
+	v := "/v/" + r.id()
+	r.m.Lock()
+	r.dati[v] = b
+	r.m.Unlock()
+	return whatsmeow.UploadResponse{DirectPath: v, MediaKey: make([]byte, 32), FileSHA256: []byte{1}, FileEncSHA256: []byte{2}, FileLength: uint64(len(b))}, nil
+}
+func (r *reteFinta) UploadReader(c context.Context, a io.Reader, _ io.ReadWriteSeeker, t whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
+	b, e := io.ReadAll(a)
+	if e != nil {
+		return whatsmeow.UploadResponse{}, e
+	}
+	return r.Upload(c, b, t)
+}
+func (r *reteFinta) DownloadMediaWithPathToFile(ctx context.Context, via string, _, _, _ []byte, _ whatsmeow.MediaType, _ string, _ bool, f whatsmeow.File) error {
+	r.m.Lock()
+	b, c := r.dati[via]
+	r.m.Unlock()
+	if !c {
+		b = disegno(800, 600) // dopo un riavvio i file di prima non ci sono piu'
+	}
+	time.Sleep(200 * time.Millisecond)
+	_, e := f.Write(b)
+	return e
+}
+func (r *reteFinta) MarkRead(_ context.Context, ids []types.MessageID, _ time.Time, chat, chi types.JID, _ ...types.ReceiptType) error {
+	r.nota("letto", chat.String(), chi.String(), ids)
+	return nil
+}
+func (r *reteFinta) SendPresence(_ context.Context, s types.Presence) error {
+	r.nota("presenza", string(s))
+	return nil
+}
+func (r *reteFinta) SubscribePresence(_ context.Context, j types.JID) error {
+	r.nota("segue", j.String())
+	r.p.novita(&events.Presence{From: j})
+	return nil
+}
+func (r *reteFinta) SendAppState(_ context.Context, a appstate.PatchInfo) error {
+	for _, m := range a.Mutations {
+		r.nota("stato", m.Index, m.Value)
+	}
+	return nil
+}
+func (r *reteFinta) SendMediaRetryReceipt(context.Context, *types.MessageInfo, []byte) error {
+	return nil
+}
+func (r *reteFinta) SendPeerMessage(_ context.Context, m *waE2E.Message) (whatsmeow.SendResponse, error) {
+	k := m.GetProtocolMessage().GetPeerDataOperationRequestMessage().GetHistorySyncOnDemandRequest()
+	r.nota("storia", k.GetChatJID(), k.GetOldestMsgID())
+	if k.GetOldestMsgID() == "M1" {
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			r.p.novita(&events.HistorySync{Data: &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_ON_DEMAND.Enum(), Conversations: []*waHistorySync.Conversation{{ID: new(marta.String()), Messages: []*waHistorySync.HistorySyncMsg{r.web(marta, marta, "M0", 60*time.Hour, di("messaggio vecchio dal telefono"))}}}}})
+		}()
+	}
+	return whatsmeow.SendResponse{}, nil
+}
+func (r *reteFinta) GetJoinedGroups(context.Context) ([]*types.GroupInfo, error) {
+	g, _ := r.GetGroupInfo(sfondo, gita)
+	return []*types.GroupInfo{g}, nil
+}
+func (r *reteFinta) GetGroupInfo(_ context.Context, j types.JID) (*types.GroupInfo, error) {
+	return &types.GroupInfo{JID: j, GroupName: types.GroupName{Name: "Gita al lago"}, ParticipantCount: 3}, nil
+}
+func (r *reteFinta) GetProfilePictureInfo(context.Context, types.JID, *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
+	return nil, whatsmeow.ErrProfilePictureNotSet
+}
+func (r *reteFinta) LeaveGroup(_ context.Context, j types.JID) error {
+	r.nota("lascia", j.String())
+	return nil
+}
+func (r *reteFinta) Logout(context.Context) error {
+	r.nota("uscita")
+	return r.p.cli.Store.Delete(sfondo)
+}

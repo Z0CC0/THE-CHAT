@@ -1,0 +1,80 @@
+// LE ICONE: disegno su 24 punti, tratto 1,7, estremi tondi. Ingranaggio e freccine sono quelle di
+// THE QUANT; i due simboli dei servizi sono disegnati per THE CHAT.
+export component Tratto inherits Path {
+    in property <length> misura: 16px;
+    in property <color> colore;
+    width: self.misura;
+    height: self.misura;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: self.colore;
+    stroke-width: 1.7px * (self.misura / 24px);
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: transparent;
+}
+export component IconaFreccine inherits Rectangle {
+    in property <color> colore;
+    in property <bool> verso-destra;
+    width: 16px;
+    height: 16px;
+    Tratto {
+        misura: 16px;
+        colore: root.colore;
+        transform-rotation: root.verso-destra ? 180deg : 0deg;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        commands: "M12 6l-6 6 6 6 M18.5 6l-6 6 6 6";
+    }
+}
+
+export component IconaImpostazioni inherits Rectangle {
+    in property <color> colore;
+    width: 16px;
+    height: 16px;
+    Tratto {
+        misura: 16px;
+        colore: root.colore;
+        commands: "M12 8.8a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0 -6.4z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z";
+    }
+}
+
+export component IconaWhatsApp inherits Tratto {
+    misura: 22px;
+    commands: "M3.5 20.5l1.3-4.4a8.6 8.6 0 1 1 3.3 3.2z M9 8.2c-1 1.2-.3 3 1.5 4.8s3.7 2.6 4.9 1.6l-1.9-1.7-1.2.8c-.9-.4-1.7-1.2-2.1-2.1l.8-1.2z";
+}
+
+export component IconaTelegram inherits Tratto {
+    misura: 22px;
+    commands: "M21 4L3 11.2l5.5 2.1L18 7l-7 7.6 6.3 4.7z M8.5 13.3V19l2.900-3.300";
+}
+
+/// Una spunta: inviato.
+export component Spunta inherits Tratto {
+    misura: 15px;
+    commands: "M5 12.500l4.500 4.500L19 7";
+}
+
+/// Due spunte: letto.
+export component Spunte inherits Tratto {
+    misura: 15px;
+    commands: "M1.500 12.500l4.500 4.500L15.500 7 M11.500 16l1 1L22 7";
+}
+
+export component IconaIndietro inherits Tratto { commands: "M14.500 6l-6 6 6 6"; }
+export component IconaAvanti inherits Tratto { commands: "M9.500 6l6 6 -6 6"; }
+export component IconaChiudi inherits Tratto { commands: "M6 6l12 12M18 6L6 18"; }
+export component IconaCorri inherits Tratto { commands: "M8 5.500v13l10.500-6.500z"; }
+export component IconaPausa inherits Tratto { commands: "M9 6v12M15 6v12"; }
+export component IconaSuono inherits Tratto {
+    in property <bool> muto;
+    commands: self.muto ? "M4 9.500v5h3.500l4.500 4v-13l-4.500 4z M16 9.500l5 5M21 9.500l-5 5" : "M4 9.500v5h3.500l4.500 4v-13l-4.500 4z M15.500 9q2.500 3 0 6 M18 6.500q5 5.500 0 11";
+}
+export component IconaArchivio inherits Tratto {
+    misura: 18px;
+    commands: "M3.500 5h17v4h-17z M5 9v10h14V9 M10 13h4";
+}
+
+export component IconaPiu inherits Tratto {
+    misura: 18px;
+    commands: "M12 5v14M5 12h14";
+}

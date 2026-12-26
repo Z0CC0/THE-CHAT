@@ -1,0 +1,58 @@
+// I COLORI E LE MISURE DI THE CHAT: gli stessi di THE QUANT (`desktop/ui/tema.slint`).
+import "caratteri/Inter.ttf";
+
+export global Tema {
+    // la tavolozza
+    out property <color> rosso: #ff1f1f;
+    out property <color> rosso-sopra: #d91414;
+    out property <color> rosso-errore: #ff453a;
+    out property <color> nero: #000000;
+    out property <color> bianco: #ffffff;
+    out property <color> testo: #f5f5f7;
+    out property <color> testo-fioco: #98989d;
+    out property <color> testo-spento: #6e6e73;
+    out property <color> verde: #32d74b;
+    out property <color> verde-dati: #30d158;
+    out property <color> giallo: #ffd60a;
+    out property <color> azzurro: #64d2ff;
+    out property <color> arancio: #ff9f0a;
+    out property <color> viola: #bf5af2;
+    out property <color> rosa: #ff7ac6;
+    out property <color> grigio-a1: #a1a1a6;
+    out property <color> grigio-c7: #c7c7cc;
+    out property <color> grigio-8e: #8e8e93;
+    out property <color> grigio-63: #636366;
+    // i bordi: pieno, delle scatole interne, delle pillole, appena visibile
+    out property <color> filo: #ffffff;
+    out property <color> filo-scatola: #ffffff47;     // rgba(255,255,255,.28)
+    out property <color> filo-pillola: #ffffff29;     // .16
+    out property <color> filo-fioco: #ffffff12;       // .07
+    out property <color> velo-04: #ffffff0a;
+    out property <color> velo-07: #ffffff12;
+    out property <color> velo-08: #ffffff14;
+    out property <color> velo-10: #ffffff1a;
+    out property <color> velo-14: #ffffff24;
+    // gli angoli
+    out property <length> raggio-p: 6px;
+    out property <length> raggio: 7px;
+    out property <length> raggio-m: 10px;
+    out property <length> raggio-g: 14px;
+    // i caratteri
+    out property <string> carattere: "Inter";
+    out property <string> mono: "Consolas";
+    // i tempi: 220 ms con la curva «a foglio», 140 ms i veloci
+    out property <duration> durata: 220ms;
+    out property <duration> durata-veloce: 140ms;
+
+    /// Il colore di un gradino (S, A, B, C, D, Z). «S+», la cima della scala BOT (0.8.6), ha l'oro della S:
+    /// la differenza la fa la scritta.
+    pure public function gradino(g: string) -> color {
+        g == "S+" || g == "S" ? #ffd60a : g == "A" ? #32d74b : g == "B" ? #64d2ff : g == "C" ? #ff7ac6 : g == "D" ? #bf5af2 : g == "Z" ? #ff453a : #8e8e93
+    }
+
+    /// Quanto e' larga la lettera di un gradino nelle tabelle e nelle carte (Consolas 15): 12 per una
+    /// lettera, e un carattere in piu' per «S+». Lo stesso conto di `stadi_tabella::lettera_larga`.
+    pure public function lettera-larga(g: string) -> length {
+        12px + max(0, g.character-count - 1) * 8.247px
+    }
+}

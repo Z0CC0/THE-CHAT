@@ -1,0 +1,128 @@
+import { Tema } from "tema.slint";
+
+/// Il cartellino che compare fermandosi sopra (da THE QUANT).
+export component Detto {
+    in property <string> testo;
+    if root.testo != "": Rectangle {
+        Tooltip {
+            Rectangle {
+                background: #1c1c1e;
+                border-width: 1px;
+                border-color: Tema.filo;
+                border-radius: Tema.raggio-p;
+                HorizontalLayout {
+                    padding: 9px;
+                    Text { text: root.testo; color: Tema.testo; font-size: 12px; font-weight: 500; wrap: word-wrap; max-width: 340px; }
+                }
+            }
+        }
+    }
+}
+
+/// Quanti non letti, in rosso.
+export component Contatore inherits Rectangle {
+    in property <int> numero;
+    width: max(18px, scritta.preferred-width + 10px);
+    height: 18px;
+    border-radius: 9px;
+    background: Tema.rosso;
+    scritta := Text {
+        text: root.numero > 99 ? "99+" : root.numero;
+        color: Tema.bianco;
+        font-size: 10.5px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+/// L'interruttore (da THE QUANT).
+export component Leva inherits Rectangle {
+    in property <bool> accesa;
+    in property <bool> spenta;      // non si puo' toccare
+    callback cambiata(bool);
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: self.accesa ? Tema.rosso : Tema.filo;
+    background: self.accesa ? Tema.rosso : #ffffff0f;
+    opacity: self.spenta ? 0.35 : 1;
+    animate background { duration: Tema.durata; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    Rectangle {
+        x: root.accesa ? 21px : 3px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.accesa ? #ffffff : Tema.testo-fioco;
+        animate x, background { duration: Tema.durata; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    }
+    TouchArea {
+        enabled: !root.spenta;
+        mouse-cursor: root.spenta ? default : pointer;
+        clicked => { root.cambiata(!root.accesa); }
+    }
+}
+
+/// Una riga da riempire; `segreto` nasconde cio' che si scrive.
+export component Campo inherits Rectangle {
+    in-out property <string> testo;
+    in property <string> segnaposto;
+    in property <bool> segreto;
+    callback inviato();
+    callback cambiato(string);
+    public function prendi() { campo.focus(); }
+    height: 40px;
+    border-width: 1px;
+    border-color: campo.has-focus ? Tema.filo : Tema.filo-scatola;
+    border-radius: Tema.raggio;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        campo := TextInput {
+            text <=> root.testo;
+            color: Tema.testo;
+            font-size: 14px;
+            vertical-alignment: center;
+            single-line: true;
+            input-type: root.segreto ? password : text;
+            selection-background-color: #ffffff40;
+            selection-foreground-color: Tema.bianco;
+            accepted => { root.inviato(); }
+            edited => { root.cambiato(self.text); }
+        }
+    }
+    if root.testo == "": Text { x: 14px; text: root.segnaposto; color: Tema.testo-spento; font-size: 14px; vertical-alignment: center; }
+}
+
+/// Il tasto: rosso se e' quello principale, altrimenti col filo.
+export component Tasto inherits Rectangle {
+    in property <string> scritta;
+    in property <bool> principale: true;
+    in property <bool> fermo;
+    callback premuto();
+    width: detto.preferred-width + 44px;
+    height: 40px;
+    border-radius: Tema.raggio;
+    border-width: root.principale ? 0px : 1px;
+    border-color: tocco.has-hover ? Tema.filo : Tema.filo-scatola;
+    background: root.principale ? (tocco.has-hover ? Tema.rosso-sopra : Tema.rosso) : transparent;
+    opacity: root.fermo ? 0.35 : 1;
+    detto := Text { text: root.scritta; color: Tema.bianco; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    tocco := TouchArea { enabled: !root.fermo; mouse-cursor: pointer; clicked => { root.premuto(); } }
+}
+
+/// Il tondo con la foto, o con le iniziali dove manca.
+export component Tondo inherits Rectangle {
+    in property <string> iniziali;
+    in property <bool> ha-foto;
+    in property <image> foto;
+    clip: true;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: Tema.velo-14;
+    if root.ha-foto: Image { source: root.foto; width: 100%; height: 100%; image-fit: cover; }
+    if !root.ha-foto: Text { text: root.iniziali; color: Tema.grigio-c7; font-size: 12.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+}

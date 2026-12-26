@@ -1,0 +1,5 @@
+{"program": "thechat",
+ "area": "chat", "reference": "chat", "name": "nome",
+ "list": "chat.list", "read": "chat.read", "settings_read": "settings.read",
+ "engine": {"launcher": "thechat-engine", "port_env": "THECHAT_PORT", "data_env": "THECHAT_DATA",
+            "ready": "thechat engine on"}}
