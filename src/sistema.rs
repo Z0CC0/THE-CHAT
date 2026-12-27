@@ -11,8 +11,8 @@ use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_P
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
-use windows::Win32::UI::Shell::{FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH};
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, EVENT_SYSTEM_FOREGROUND, SW_RESTORE, WINEVENT_OUTOFCONTEXT};
+use windows::Win32::UI::Shell::{FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, ShellExecuteW, SIGDN_FILESYSPATH};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, EVENT_SYSTEM_FOREGROUND, SW_RESTORE, SW_SHOWNORMAL, WINEVENT_OUTOFCONTEXT};
 
 use crate::Principale;
 
@@ -120,4 +120,10 @@ pub fn apri_file(p: &Path) {
     if sicuro { let _ = Command::new("explorer.exe").arg(p).spawn(); } else { mostra_nella_cartella(p) }
 }
 
-pub fn apri_sito(url: &str) { let _ = Command::new("explorer.exe").arg(url).spawn(); }
+/// Col browser predefinito. Solo indirizzi web: niente file, programmi o altri schemi. In una prova lo dice e basta.
+pub fn apri_sito(url: &str) {
+    if !["http://", "https://"].iter().any(|h| url.get(..h.len()).is_some_and(|x| x.eq_ignore_ascii_case(h))) { return }
+    if crate::prove::in_prova() { return println!("browser: {url}") }
+    // SAFETY: le stringhe vivono per tutta la chiamata.
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL); }
+}

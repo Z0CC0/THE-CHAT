@@ -96,7 +96,7 @@ try:
     ok("esco: la chat resta", finestra("chat.esci", chat="Gita al lago")["ok"] and chat("Gita al lago"))
     ok("poi si elimina", finestra("chat.elimina", chat="Gita al lago")["ok"] and not chat("Gita al lago"))
     q = dati("exec", "messaggi.list", "chat=Sara Esempio")[-1]["id"]
-    ok("Telegram: inoltro e fisso", finestra("messaggi.inoltra", chat="Sara Esempio", messaggio=q, a="Paolo Finto")["ok"] and finestra("messaggi.fissa", chat="Sara Esempio", messaggio=q, fissato=True)["ok"] and dati("exec", "messaggi.list", "chat=Sara Esempio")[-1]["fissato"] and testi("Paolo Finto")[-1] == testi("Sara Esempio")[-1])
+    ok("Telegram: inoltro e fisso", finestra("messaggi.inoltra", chat="Sara Esempio", messaggio=q, a="Paolo Finto")["ok"] and finestra("messaggi.fissa", chat="Sara Esempio", messaggio=q, fissato=True)["ok"] and [x["id"] for x in dati("exec", "messaggi.list", "chat=Sara Esempio") if x["fissato"]] == [q] and testi("Sara Esempio")[-1] == "Hai fissato un messaggio" and testi("Paolo Finto")[-1] == testi("Sara Esempio")[-2])
     ok("Telegram: esco da un gruppo, elimino una chat", finestra("chat.esci", chat="Gruppo Prova")["ok"] and finestra("chat.elimina", chat="Paolo Finto")["ok"] and not chat("Gruppo Prova") and not chat("Paolo Finto") and bool(chat("Sara Esempio")))
     ok("spazio dei due insieme", dati("exec", "file.spazio")["database"] > 0)
     finestra("settings.cambia", ai_whatsapp=False)

@@ -38,6 +38,25 @@ export component Principale inherits Window {
     default-font-size: 14px;
     default-font-weight: 500;
 
+    // il righello: dove cade un carattere di un testo. Non si vede
+    misuratore := TextInput {
+        property <Point> dove;
+        visible: false;
+        x: 0px;
+        y: 0px;
+        height: 100000px;
+        read-only: true;
+        single-line: false;
+        wrap: word-wrap;
+        font-size: 14px;
+        cursor-position-changed(p) => { self.dove = p; }
+    }
+    public function righello(testo: string, largo: length, posto: int) -> Point {
+        if misuratore.text != testo { misuratore.text = testo; }
+        misuratore.width = largo;
+        misuratore.set-selection-offsets(posto, posto);
+        return misuratore.dove;
+    }
     // sotto a tutto: un clic dove non c'e' altro lascia il testo scelto
     TouchArea { pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { Stato.scelto = ""; } } }
     VerticalLayout {

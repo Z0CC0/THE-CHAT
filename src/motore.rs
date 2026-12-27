@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -19,11 +19,13 @@ use std::time::{Duration, Instant};
 use crate::canale;
 use crate::comandi::{self as C, CommandError, Context};
 use crate::dati;
+use crate::emoji;
 use crate::json::{self, Object, Value};
 use crate::ora;
 use crate::risposte as A;
 use crate::segreti;
 use crate::td::{chiedi, tipo, Td};
+use crate::vocale;
 use crate::telegram::{servizio_di, Accesso, Messaggio, Modello, NOMI, TELEGRAM, WHATSAPP};
 
 const VIE: &str = "POST /commands, POST /inspect, GET /status";
@@ -52,6 +54,8 @@ pub struct Motore {
     viva: Mutex<Option<Instant>>,
     /// I file gia' chiesti ai servizi per disegnare la finestra.
     chiesti: Mutex<HashSet<i64>>,
+    /// Le chat di cui si stanno chiedendo i messaggi fissati.
+    fissati_in_corso: Mutex<HashSet<(i64, i64)>>,
 }
 
 /// Un guasto in una richiesta non deve bloccare le altre.
@@ -61,14 +65,6 @@ fn testo<'a>(o: &'a Object, k: &str) -> &'a str { o.get(k).and_then(Value::as_st
 fn vero(o: &Object, k: &str) -> bool { matches!(o.get(k), Some(Value::Bool(true))) }
 fn errore(x: &CommandError) -> Object {
     Object::new().with("ok", false).with("error", &x.message).with("line", x.line).with("param", x.param.clone())
-}
-
-fn in_base64(b: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    b.chunks(3).flat_map(|c| {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        (0..4).map(move |i| if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' })
-    }).collect()
 }
 
 /// TDLib, o quella finta delle prove (`THECHAT_TDJSON`).
@@ -89,12 +85,12 @@ fn chiave_nuova() -> Result<String, String> {
     let mut b = [0u8; 32];
     // SAFETY: il vettore vale per tutta la chiamata.
     unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(|e| e.message())?;
-    Ok(in_base64(&b))
+    Ok(C::in_base64(&b))
 }
 
 impl Motore {
     pub fn nuovo(cartella: PathBuf) -> Arc<Motore> {
-        Arc::new(Motore { cartella, turno: Mutex::new(()), modello: Arc::default(), td: Default::default(), vuole_qr: AtomicBool::new(false), campana: Arc::default(), da_aprire: Mutex::new(None), viva: Mutex::new(None), in_corso: Mutex::default(), guardata: Mutex::default(), chiesti: Mutex::default() })
+        Arc::new(Motore { cartella, turno: Mutex::new(()), modello: Arc::default(), td: Default::default(), vuole_qr: AtomicBool::new(false), campana: Arc::default(), da_aprire: Mutex::new(None), viva: Mutex::new(None), in_corso: Mutex::default(), guardata: Mutex::default(), chiesti: Mutex::default(), fissati_in_corso: Mutex::default() })
     }
 
     /// Il lucchetto del modello si prende e si lascia: chi sta per mettersi ad aspettare non deve perdere il suono.
@@ -114,7 +110,7 @@ impl Motore {
         (move |o: Object| {
             let (avviso, cambiato) = { let mut m = prendi(&modello); let prima = m.revisione; let a = m.applica(quale, &o); (a, m.revisione != prima) };
             if cambiato { campana.notify_all() }
-            if avviso.is_some() || ["updateAuthorizationState", "ponteFinito"].contains(&tipo(&o)) { let _ = manda.send(o); }
+            if avviso.is_some() || ["updateAuthorizationState", "ponteFinito", "updateMessageSendSucceeded"].contains(&tipo(&o)) { let _ = manda.send(o); }
         }, lavori)
     }
 
@@ -132,6 +128,7 @@ impl Motore {
     }
 
     fn novita_whatsapp(self: &Arc<Self>, td: &Arc<Td>, o: &Object) {
+        if tipo(o) == "updateMessageSendSucceeded" { return self.partito(o) }
         if o.get("message").is_some() { return self.avvisa_di(o) }
         let stato = o.get("authorization_state").and_then(Value::as_object);
         match stato.map_or(tipo(o), tipo) {
@@ -183,6 +180,20 @@ impl Motore {
         if let Some(m) = o.get("message").and_then(Value::as_object) { let m = prendi(&self.modello).messaggio(m); self.avvisa(m) }
     }
 
+    /// Un vocale registrato qui e' partito: la copia sul PC non serve piu', per riascoltarlo si riscarica.
+    fn partito(&self, o: &Object) {
+        let Some(m) = o.get("message").and_then(Value::as_object) else { return };
+        let file = prendi(&self.modello).messaggio(m).file.and_then(|f| f.percorso).map(PathBuf::from);
+        if let Some(nome) = file.as_deref().and_then(Path::file_name) { let _ = std::fs::remove_file(vocale::cartella(&self.cartella).join(nome)); }
+    }
+
+    /// I vocali rimasti qui da piu' di una settimana: annullati male, o mai partiti.
+    fn vocali_vecchi(&self) {
+        for f in std::fs::read_dir(vocale::cartella(&self.cartella)).into_iter().flatten().flatten() {
+            if f.metadata().and_then(|m| m.modified()).ok().and_then(|q| q.elapsed().ok()).is_some_and(|q| q > Duration::from_secs(7 * 86400)) { let _ = std::fs::remove_file(f.path()); }
+        }
+    }
+
     /// La persona vuole collegare WhatsApp: la chiave, il ponte, poi il codice da inquadrare.
     fn chiedi_qr(self: &Arc<Self>) -> Result<(), String> {
         self.vuole_qr.store(true, Ordering::Relaxed);
@@ -220,6 +231,7 @@ impl Motore {
 
     /// Cio' che il motore fa da solo quando Telegram cambia stato o arriva un messaggio.
     fn novita_telegram(self: &Arc<Self>, td: &Arc<Td>, o: &Object) {
+        if tipo(o) == "updateMessageSendSucceeded" { return self.partito(o) }
         if o.get("message").is_some() { return self.avvisa_di(o) }
         match o.get("authorization_state").and_then(Value::as_object).map(tipo).unwrap_or("") {
             "authorizationStateWaitTdlibParameters" => if let Ok(Some(s)) = segreti::leggi(&self.segreti()) { let _ = self.parametri(td, &s); },
@@ -254,6 +266,36 @@ impl Motore {
             // nel pacchetto si chiama «THE CHAT.exe», appena compilata «the-chat.exe»
             let finestra = Some(qui.with_file_name("THE CHAT.exe")).filter(|p| p.exists()).unwrap_or_else(|| qui.with_file_name("the-chat.exe"));
             let _ = std::process::Command::new(finestra).spawn();   // se e' gia' aperta viene solo davanti
+        });
+    }
+
+    /// Dei gruppi divisi che dicono di avere non letti si vuole il conto vero, che sta negli argomenti. Non aspetta.
+    fn conta_argomenti(self: &Arc<Self>, m: &Modello) {
+        for c in m.tutte().into_iter().filter(|c| m.vecchi.contains(&c.id) && (c.non_letti > 0 || m.non_letti(c) > 0) && m.argomenti.contains_key(&c.id)) { let _ = self.argomenti(c.id); }
+        for c in m.tutte().into_iter().filter(|c| c.non_letti > 0 && m.e_forum(c) && !m.argomenti.contains_key(&c.id)) {
+            if !prendi(&self.in_corso).insert(c.id) { continue }
+            let (io, id) = (self.clone(), c.id);
+            std::thread::spawn(move || {
+                let _ = io.argomenti(id);
+                io.campana.notify_all();
+                std::thread::sleep(Duration::from_secs(3));   // se Telegram non risponde non si insiste
+                prendi(&io.in_corso).remove(&id);
+            });
+        }
+    }
+
+    /// Chiede i messaggi fissati della chat aperta, se non si sanno. Non aspetta: arrivati, la finestra rilegge.
+    fn chiedi_fissati(self: &Arc<Self>, chat: i64, argomento: i64) {
+        let Some(td) = self.di(chat) else { return };
+        let copia = prendi(&self.modello).clone();
+        if copia.fissati.contains_key(&(chat, argomento)) || !prendi(&self.fissati_in_corso).insert((chat, argomento)) { return }
+        let io = self.clone();
+        std::thread::spawn(move || {
+            let v = C::fissati(&td, &copia, chat, argomento).unwrap_or_default();
+            prendi(&io.fissati_in_corso).remove(&(chat, argomento));
+            // chiusa la chat o cambiato qualcosa intanto: se serve si richiede
+            { let mut m = prendi(&io.modello); if m.fissati_giro == copia.fissati_giro { m.fissati.insert((chat, argomento), v); } m.revisione += 1 }
+            io.campana.notify_all();
         });
     }
 
@@ -435,26 +477,31 @@ impl Motore {
         if quale != 0 && numero("chat") != gruppo { let _ = self.argomenti(numero("chat")); }
         let (ctx, _) = self.contesto(&corpo.clone().with("finestra", true));
         let m = &ctx.modello;
+        self.conta_argomenti(m);
         let elenco: Vec<Object> = ctx.chat().into_iter().map(|c| C::forma_chat(&ctx, c).with("chat", c.id).with("foto", c.foto.as_ref().and_then(|f| f.percorso.clone())).with("forum", m.e_forum(c)).with("si_lascia", m.si_lascia(c)).with("gruppo", c.genere != crate::telegram::Genere::Privata && c.genere != crate::telegram::Genere::Segreta)).collect();
         let argomenti = m.chat.get(&gruppo).map(|c| Object::new().with("gruppo", gruppo).with("nome", &c.titolo).with("errore", guasto_gruppo)
             .with("lista", m.argomenti.get(&gruppo).map(|v| v.iter().filter(|a| !a.nascosto).map(|a| C::forma_argomento(&ctx, c, a)).collect::<Vec<_>>())));
         self.scarica_per_vedere(ctx.chat().iter().filter_map(|c| c.foto.as_ref()).filter(|f| f.percorso.is_none()).map(|f| f.id));
         let aperta = corpo.get("chat").and_then(Value::as_integer).and_then(|id| m.chat.get(&id)).map(|c| (c, m.argomento_di(c.id, quale))).filter(|(_, a)| quale == 0 || a.is_some()).map(|(c, a)| {
             let quanti = corpo.get("quanti").and_then(Value::as_integer).unwrap_or(50).clamp(1, 1000) as usize;
-            let (messaggi, guasto) = match &ctx.td[servizio_di(c.id)] { Some(td) => match C::storia(td, m, c.id, quale, quanti, 0) { Ok(v) => (v, None), Err(e) => (Vec::new(), Some(e.testo)) }, None => (Vec::new(), None) };
+            let perno = numero("perno");
+            let C::Pezzo { messaggi, cima, fondo, guasto } = match &ctx.td[servizio_di(c.id)] { Some(td) => C::attorno(td, m, c.id, quale, quanti, perno), None => C::Pezzo { cima: true, fondo: true, ..Default::default() } };
+            let guasto = guasto.map(|e| e.testo);
             if ctx.impostazioni.vale("scarica_foto") { self.scarica_per_vedere(messaggi.iter().filter_map(|m| {
                 let f = m.file.as_ref()?;
                 if m.tipo == "foto" { return f.percorso.is_none().then_some(f.id) }
                 f.miniatura.as_ref().filter(|x| x.1.is_none()).map(|x| x.0)
             })) }
-            let o = C::forma_chat(&ctx, c);
+            self.chiedi_fissati(c.id, quale);
+            let fissati: Vec<Object> = m.fissati.get(&(c.id, quale)).into_iter().flatten().map(|x| Object::new().with("id", x.id).with("testo", x.in_breve())).collect();
+            let o = C::forma_chat(&ctx, c).with("fissati", fissati);
             let o = match a { Some(a) => o.with("nome", &a.nome).with("bozza", &a.bozza).with("non_letti", a.non_letti), None => o };
-            o.with("chat", c.id).with("argomento", quale).with("foto", c.foto.as_ref().and_then(|f| f.percorso.clone())).with("sotto", if a.is_some() { format!("in {}", c.titolo) } else { m.sotto(c, ctx.adesso) }).with("errore", guasto).with("messaggi", messaggi.iter().map(|x| {
+            o.with("chat", c.id).with("argomento", quale).with("foto", c.foto.as_ref().and_then(|f| f.percorso.clone())).with("sotto", if a.is_some() { format!("in {}", c.titolo) } else { m.sotto(c, ctx.adesso) }).with("errore", guasto).with("perno", perno).with("cima", cima).with("fondo", fondo).with("messaggi", messaggi.iter().map(|x| {
                 let gruppo = c.genere == crate::telegram::Genere::Gruppo && !x.mio;
                 C::forma_messaggio(x, ctx.adesso).with("mio", x.mio).with("solo_ora", ora::ora(x.data)).with("giorno", ora::giorno(x.data, ctx.adesso)).with("nome", if gruppo { x.autore.as_str() } else { "" })
                     .with("modificato", x.modificato).with("file_id", x.file.as_ref().map(|f| f.id)).with("percorso", x.file.as_ref().and_then(|f| f.percorso.clone()))
                     .with("miniatura", x.file.as_ref().and_then(|f| f.miniatura.as_ref()?.1.clone())).with("byte", x.file.as_ref().map(|f| f.byte)).with("percento", x.file.as_ref().and_then(|f| f.percento))
-                    .with("largo", x.file.as_ref().map(|f| f.largo)).with("alto", x.file.as_ref().map(|f| f.alto))
+                    .with("secondi", x.file.as_ref().map(|f| f.secondi)).with("largo", x.file.as_ref().map(|f| f.largo)).with("alto", x.file.as_ref().map(|f| f.alto))
                     .with("mini", x.file.as_ref().map(|f| f.mini.as_str()).filter(|m| !m.is_empty()))
             }).collect::<Vec<_>>())
         });
@@ -475,6 +522,7 @@ impl Motore {
         self.e_viva(Duration::ZERO);
         prendi(&self.modello).guardata = chat;
         if prima != chat {
+            { let mut m = prendi(&self.modello); m.fissati_giro += 1; m.fissati.clear(); }
             for (id, cosa) in [(prima, "closeChat"), (chat, "openChat")] { if let (true, Some(td)) = (id != 0, self.di(id)) { td.manda(chiedi(cosa).with("chat_id", id)) } }
             if prima != 0 && !dati::leggi_impostazioni(&self.cartella).0.vale("tieni_file") { self.pulisci(chat) }
         }
@@ -500,6 +548,7 @@ impl Motore {
         let dopo = Duration::from_secs(std::env::var("THECHAT_ORFANO").ok().and_then(|v| v.parse().ok()).unwrap_or(60));
         loop {
             std::thread::sleep(dopo / 3);
+            crate::memoria::rendi();
             let sola = prendi(&self.viva).is_some_and(|v| v + dopo < Instant::now());
             if sola && !dati::leggi_impostazioni(&self.cartella).0.vale("resta_acceso") { self.spegni(); std::process::exit(0) }
         }
@@ -533,7 +582,32 @@ impl Motore {
         if let (Some(td), Some(chat), Some(ids)) = (td, corpo.get("chat"), corpo.get("messaggi")) {
             let da = if corpo.get("argomento").and_then(Value::as_integer).unwrap_or(0) == 0 { "messageSourceChatHistory" } else { "messageSourceForumTopicHistory" };
             td.manda(chiedi("viewMessages").with("chat_id", chat.clone()).with("message_ids", ids.clone()).with("source", chiedi(da)).with("force_read", true));
+            // «da leggere», messo a mano, non se ne va coi messaggi letti
+            let id = chat.as_integer().unwrap_or(0);
+            let segnata = prendi(&self.modello).chat.get(&id).is_some_and(|c| c.segnata);
+            if segnata { td.manda(chiedi("toggleChatIsMarkedAsUnread").with("chat_id", id).with("is_marked_as_unread", false)) }
         }
+        Object::new().with("ok", true)
+    }
+
+    /// Le emoji usate di recente, dall'ultima. Con `usata` quella passa davanti.
+    fn emoji(&self, corpo: &Object) -> Object {
+        let p = self.cartella.join("emoji.json");
+        let mut v: Vec<String> = dati::leggi_testo(&p).and_then(|t| json::parse(&t).ok()).and_then(|o| Some(o.as_object()?.get("usate")?.as_list()?.iter().filter_map(Value::as_str).map(str::to_string).collect())).unwrap_or_default();
+        if let Some(u) = corpo.get("usata").and_then(Value::as_str).filter(|u| emoji::esiste(u)) {
+            v.retain(|x| x != u);
+            v.insert(0, u.into());
+            v.truncate(emoji::USATE);
+            // se il disco non la prende si perde solo l'ordine
+            let _ = dati::scrivi(&p, &(json::indented(&Object::new().with("schema", dati::SCHEMA).with("usate", v.clone()).into()) + "\n"));
+        }
+        Object::new().with("ok", true).with("usate", v)
+    }
+
+    /// La persona ha cominciato ad ascoltare un vocale: chi l'ha mandato lo sapra', come con le app ufficiali.
+    fn ascoltato(&self, corpo: &Object) -> Object {
+        let td = corpo.get("chat").and_then(Value::as_integer).and_then(|c| self.di(c));
+        if let (Some(td), Some(chat), Some(m)) = (td, corpo.get("chat"), corpo.get("messaggio")) { td.manda(chiedi("openMessageContent").with("chat_id", chat.clone()).with("message_id", m.clone())) }
         Object::new().with("ok", true)
     }
 
@@ -569,7 +643,7 @@ impl Motore {
         // una pagina aperta in un browser non deve poter comandare il motore
         if !["127.0.0.1", "localhost"].contains(&host.rsplit_once(':').map_or(host, |x| x.0)) { return Err(Rifiuto(403, "only requests to 127.0.0.1 or localhost are answered".into())) }
         if metodo == "GET" && via == "/status" { return Ok(self.stato()) }
-        if metodo != "POST" || !["/commands", "/inspect", "/accesso", "/vista", "/letti", "/scarica", "/revisione", "/attendi", "/spegni"].contains(&via) { return Err(Rifiuto(404, format!("no {metodo} {via} here; there is: {VIE}"))) }
+        if metodo != "POST" || !["/commands", "/inspect", "/accesso", "/vista", "/letti", "/ascoltato", "/emoji", "/scarica", "/revisione", "/attendi", "/spegni"].contains(&via) { return Err(Rifiuto(404, format!("no {metodo} {via} here; there is: {VIE}"))) }
         if !contenuto.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json") { return Err(Rifiuto(415, "a POST needs Content-Type: application/json".into())) }
         let Some(Ok(Value::Object(o))) = dati::in_testo(corpo.to_vec()).map(|t| json::parse(&t)) else { return Err(Rifiuto(400, "the body is not a JSON object".into())) };
         Ok(match via {
@@ -578,6 +652,8 @@ impl Motore {
             "/accesso" => self.accesso(&o),
             "/vista" => self.vista(&o),
             "/letti" => self.letti(&o),
+            "/ascoltato" => self.ascoltato(&o),
+            "/emoji" => self.emoji(&o),
             "/scarica" => self.scarica(&o),
             "/revisione" => self.revisione(&o),
             "/attendi" => self.attendi(&o),
@@ -632,6 +708,7 @@ pub fn main(argomenti: &[String]) -> i32 {
     for e in [m.accendi_telegram(), m.accendi_whatsapp()].into_iter().filter_map(Result::err) { eprintln!("thechat-engine: {e}") }
     println!("thechat engine on 127.0.0.1:{porta}");
     let _ = std::io::stdout().flush();
+    m.vocali_vecchi();
     if std::env::var_os("THECHAT_FINESTRA").is_some() { let m = m.clone(); std::thread::spawn(move || m.orfano()); }
     for c in ascolta.incoming().flatten() {
         let m = m.clone();
@@ -644,6 +721,6 @@ pub fn main(argomenti: &[String]) -> i32 {
 mod prove {
     #[test]
     fn base64() {
-        assert_eq!(["", "f", "fo", "foo", "foob"].map(|t| super::in_base64(t.as_bytes())), ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
+        assert_eq!(["", "f", "fo", "foo", "foob"].map(|t| super::C::in_base64(t.as_bytes())), ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
     }
 }

@@ -18,6 +18,13 @@ export struct VoceChat {
     foto: image,
 }
 
+export struct Faccina { segno: string, nome: string }
+export struct RigaEmoji { titolo: string, emoji: [Faccina] }
+export struct GruppoEmoji { segno: string, nome: string, riga: int }
+
+/// Un pezzo di riga occupato da un link.
+export struct Tratto { x: length, y: length, largo: length, link: string }
+
 export struct Messaggio {
     id: string,
     giorno: string,       // sopra il primo messaggio di ogni giorno
@@ -25,10 +32,14 @@ export struct Messaggio {
     autore: string,       // solo nei gruppi
     risposta: string,     // il messaggio a cui risponde, in breve
     testo: string,
+    link: bool,           // dentro c'e' almeno un indirizzo web
+    servizio: bool,       // un avviso di Telegram: una riga grigia al centro
     di-testo: bool,       // si puo' modificare
     file: string,         // il nome del file, se c'e'
     estensione: string,   // PDF, ZIP…
     sotto-file: string,   // quanto pesa, e cosa fa il clic
+    ascolta: bool,        // un vocale o un audio: si suona nel fumetto
+    durata: string,       // quanto dura, o a che punto e' lo scaricamento
     si-vede: bool,        // foto, video o gif: ha un riquadro suo
     rapporto: float,      // altezza / larghezza di quel riquadro
     segno: string,        // GIF, ▶, o a che punto e' lo scaricamento
@@ -51,6 +62,10 @@ export global Stato {
     in-out property <length> menu-y;
     in-out property <Messaggio> menu-messaggio;
     in-out property <VoceChat> menu-chat;
+    in-out property <string> menu-link;              // il link sotto il tasto destro
+    callback tratti(string, length) -> [Tratto];
+    callback apri-link(string);
+    callback fra-poco();                             // fa girare i Timer appena nati, che da soli aspetterebbero il prossimo evento
     in-out property <bool> menu-scelto;              // il tasto destro era sopra il pezzo scelto: «Copia» copia quello
     // il testo scelto col mouse: il messaggio che ne ha un pezzo ("" = nessuno). `copia-scelto` cresce quando va copiato
     in-out property <string> scelto;
@@ -72,6 +87,31 @@ export global Stato {
     in property <string> elenco-vuoto;
     in property <string> aperta;                     // l'id della chat aperta; con un argomento, «chat:argomento»
     in property <string> aperta-gruppo;              // il gruppo dell'argomento aperto
+    in property <string> fissato;                    // il messaggio fissato nella striscia in alto ("" = nessuno)
+    in property <string> fissato-conto;              // «1 di 2»
+    in property <string> vai;                        // il messaggio a cui portare la chat
+    // la finestra scorre sulla storia: tiene un pezzo per volta
+    in property <bool> fondo: true;                  // l'ultimo messaggio e' fra quelli che si tengono
+    in property <bool> staccata;                     // si sta leggendo indietro
+    in-out property <bool> chiesti;                  // altri messaggi sono in arrivo
+    in-out property <string> ancora;                 // il messaggio che deve restare fermo mentre arrivano gli altri
+    callback piu-nuovi();
+    callback in-fondo();
+    // il pannello delle emoji
+    in property <bool> emoji-aperta;
+    in-out property <string> emoji-cercata;
+    in property <[RigaEmoji]> emoji-righe;
+    in property <[GruppoEmoji]> emoji-gruppi;
+    callback emoji-apri();
+    callback emoji-chiudi();
+    callback emoji-cerca(string);
+    callback emoji-metti(string);
+    // le reazioni che si possono mettere al messaggio del menu, o perche' nessuna
+    in property <[string]> reazioni;
+    in property <string> reazioni-perche;
+    callback chiedi-reazioni(string);
+    in-out property <bool> vai-fatto;                // la chat ci e' andata
+    callback vai-al-fissato();
     in property <string> aperta-nome;
     in property <string> aperta-iniziali;
     in property <string> aperta-sotto;
@@ -88,6 +128,20 @@ export global Stato {
     // la gif che gira: il suo messaggio, e il quadro da mostrare
     in property <string> gira;
     in property <image> quadro;
+    // l'audio che si sente: il suo messaggio ("" = nessuno)
+    in property <string> suona;
+    in property <bool> suona-corre;
+    in property <float> suona-punto;                 // da 0 a 1
+    in property <string> suona-tempo;
+    in-out property <float> suona-veloce: 1;
+    // il vocale che si registra
+    in property <bool> registra;
+    in property <string> registra-tempo;
+    in property <float> registra-forte;              // da 0 a 1
+    callback suona-salta(float);
+    callback suona-cambia();
+    callback registra-via();
+    callback registra-fine(bool);                    // vero: si manda
     // la foto grande
     in property <bool> visore;
     in property <bool> visore-pronto;

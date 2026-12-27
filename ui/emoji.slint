@@ -1,0 +1,84 @@
+// IL PANNELLO DELLE EMOJI: si cerca per nome, si salta da un gruppo all'altro, e ogni clic ne mette una nella casella.
+import { Tema } from "tema.slint";
+import { Stato, Faccina } from "stato.slint";
+import { Campo } from "comuni.slint";
+
+component Segno inherits Rectangle {
+    in property <string> segno;
+    in property <length> grande: 22px;
+    in property <bool> acceso;
+    out property <bool> sopra: tocco.has-hover;
+    callback premuto();
+    border-radius: Tema.raggio;
+    background: tocco.pressed ? Tema.velo-14 : tocco.has-hover || root.acceso ? Tema.velo-10 : transparent;
+    Text { width: 100%; height: 100%; text: root.segno; font-family: "Segoe UI Emoji"; font-size: root.grande; horizontal-alignment: center; vertical-alignment: center; }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuto(); } }
+    accessible-role: button;
+    accessible-label: root.segno;
+}
+
+export component PannelloEmoji inherits Rectangle {
+    /// Prima di metterla il cursore torna alla casella.
+    callback scelta(string);
+    callback chiudi();
+    property <string> nome;
+    property <length> alta: 38px;
+    width: 9 * 38px + 24px;
+    background: #0c0c0e;
+    border-width: 1px;
+    border-color: Tema.filo-pillola;
+    border-radius: Tema.raggio-m;
+    init => { cerca.prendi(); }
+    TouchArea { }                     // cio' che sta sotto non sente i clic
+    fuoco := FocusScope {
+        capture-key-pressed(t) => { if t.text == Key.Escape { root.chiudi(); return accept; } return reject; }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            cerca := Campo {
+                segnaposto: "Cerca un'emoji";
+                testo <=> Stato.emoji-cercata;
+                cambiato(t) => { Stato.emoji-cerca(t); righe.content-y = 0px; }
+                inviato => { if Stato.emoji-cercata != "" && Stato.emoji-righe.length > 0 { root.scelta(Stato.emoji-righe[0].emoji[0].segno); } }
+            }
+            if Stato.emoji-gruppi.length > 0: HorizontalLayout {
+                height: 30px;
+                for g[i] in Stato.emoji-gruppi: Segno {
+                    segno: g.segno;
+                    grande: 16px;
+                    acceso: righe.prima >= g.riga && (i + 1 == Stato.emoji-gruppi.length || righe.prima < Stato.emoji-gruppi[i + 1].riga);
+                    premuto => { righe.content-y = max(-g.riga * root.alta, min(0px, righe.height - righe.content-height)); }
+                    changed sopra => { root.nome = self.sopra ? g.nome : ""; }
+                }
+            }
+            righe := Flickable {
+                vertical-stretch: 1;
+                min-height: 0px;
+                preferred-height: 0px;
+                mouse-drag-pan-enabled: false;
+                content-width: self.width;
+                content-height: Stato.emoji-righe.length * root.alta;
+                out property <int> prima: floor((-self.content-y + 1px) / root.alta);
+                // si disegnano solo le righe che si vedono
+                for k in ceil(righe.height / root.alta) + 1: Rectangle {
+                    property <int> n: righe.prima + k;
+                    visible: self.n < Stato.emoji-righe.length;
+                    x: 0px;
+                    y: self.n * root.alta;
+                    width: righe.width;
+                    height: root.alta;
+                    Text { x: 6px; height: 100%; text: Stato.emoji-righe[n].titolo; color: Tema.testo-spento; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                    for e[i] in Stato.emoji-righe[n].emoji: Segno {
+                        x: i * 38px;
+                        width: 38px;
+                        height: 38px;
+                        segno: e.segno;
+                        premuto => { root.scelta(e.segno); }
+                        changed sopra => { root.nome = self.sopra ? e.nome : ""; }
+                    }
+                }
+            }
+            Text { height: 16px; text: Stato.emoji-righe.length == 0 ? "Nessuna emoji con questo nome" : root.nome; color: Tema.testo-fioco; font-size: 12px; overflow: elide; vertical-alignment: center; }
+        }
+    }
+}

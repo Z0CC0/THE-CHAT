@@ -103,5 +103,5 @@ l'errore dice quante.
   `applica` deve suonare la `campana`.
 - Dopo una modifica: `sh strumenti/costruisci.sh finta`, `cargo test`, `python prove\prova.py` (Telegram finto),
   `python prove\ponte.py target\finta\wa-finta.exe` (il ponte da solo), `python prove\due.py` (i due insieme), `python prove\scelta.py` (la
-  finestra: il testo scelto col mouse; usa gli appunti e poi li rimette) e `python "..\THE COMMAND\conformance\check.py" .`.
+  finestra: il testo scelto col mouse), `python prove\audio.py` (vocali, link e non letti; muta, col microfono finto), `python prove\fissa.py` (i messaggi fissati), `python prove\storia.py` (la storia lunga e le reazioni), `python prove\faccine.py` (le emoji) e `python "..\THE COMMAND\conformance\check.py" .`.
 - Una copia di prova e' un secondo motore: altra `THECHAT_PORT` e altra `THECHAT_DATA`. Mai prove sull'account vero.

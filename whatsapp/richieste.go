@@ -4,11 +4,13 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,6 +121,12 @@ func (p *Ponte) esegui(o O) (O, error) {
 		if da == 0 {
 			da = 1 << 62
 		}
+		// un offset negativo chiede anche i messaggi dopo
+		if dopo := min(-num(o, "offset"), quanti); dopo > 0 {
+			v := p.messaggi("chat=? and id>? order by id limit ?", c.ID, da, dopo)
+			slices.Reverse(v)
+			return p.formaMsgs(append(v, p.messaggi("chat=? and id<=? order by id desc limit ?", c.ID, da, quanti-dopo)...)), nil
+		}
 		v := p.messaggi("chat=? and id<? order by id desc limit ?", c.ID, da, quanti)
 		if int64(len(v)) < quanti && !si(o, "only_local") {
 			p.altraStoria(c)
@@ -142,6 +150,9 @@ func (p *Ponte) esegui(o O) (O, error) {
 	case "searchChatMessages", "searchMessages":
 		q := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(txt(o, "query")) + "%"
 		quanti := min(max(num(o, "limit"), 1), 100)
+		if c != nil && tipo(ogg(o, "filter")) == "searchMessagesFilterPinned" {
+			return p.formaMsgs(p.messaggi(`chat=? and fissato>? order by id desc limit ?`, c.ID, time.Now().Unix(), quanti)), nil
+		}
 		if c != nil {
 			return p.formaMsgs(p.messaggi(`chat=? and testo like ? escape '\' order by id desc limit ?`, c.ID, q, quanti)), nil
 		}
@@ -184,6 +195,15 @@ func (p *Ponte) esegui(o O) (O, error) {
 		f := p.visti(c, numeri(o, "message_ids"))
 		fuori()
 		return nil, f()
+	case "openMessageContent": // un vocale ascoltato: chi l'ha mandato lo vede
+		m := p.messaggio(c.ID, num(o, "message_id"))
+		r, j := p.rete, c.JID
+		fuori()
+		if m == nil || m.Mio || m.Tipo != "vocale" {
+			return nil, nil
+		}
+		chi, _ := types.ParseJID(m.Indirizzo)
+		return nil, r.MarkRead(sfondo, []types.MessageID{m.WID}, time.Now(), j, chi, types.ReceiptTypePlayed)
 	case "toggleChatIsMarkedAsUnread":
 		si := si(o, "is_marked_as_unread")
 		t, k := p.chiaveUltimo(c)
@@ -469,6 +489,10 @@ func (p *Ponte) manda(o O) (O, error) {
 				percorso = txt(ogg(x, k), "path")
 			}
 		}
+		voce := ogg(in, "voice_note")
+		if voce != nil {
+			percorso = txt(ogg(voce, "voice_note"), "path")
+		}
 		i, e := os.Stat(percorso)
 		if e != nil {
 			return nil, Guasto{400, "il file non si apre"}
@@ -485,6 +509,10 @@ func (p *Ponte) manda(o O) (O, error) {
 					m.Tipo, f.Genere, f.Largo, f.Alto, f.Mime = "foto", "foto", int64(l), int64(h), "image/jpeg"
 				}
 			}
+		}
+		if tipo(in) == "inputMessageVoiceNote" {
+			m.Tipo, f.Genere, f.Largo, f.Mime = "vocale", "vocale", num(voce, "duration"), "audio/ogg; codecs=opus"
+			f.Onda, _ = base64.StdEncoding.DecodeString(txt(voce, "waveform"))
 		}
 		p.salvaFile(f)
 		m.File = f.ID
@@ -549,6 +577,9 @@ func (p *Ponte) componi(m *Msg, f *File, dati []byte, percorso string, cx *waE2E
 		n := uint64(f.Byte)
 		if f.Genere == "foto" {
 			x = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Mimetype: &f.Mime, Caption: vuoto(m.Testo), Width: new(uint32(f.Largo)), Height: new(uint32(f.Alto)), JPEGThumbnail: m.Mini, ContextInfo: cx,
+				URL: new("https://mmg.whatsapp.net" + f.Via), DirectPath: &f.Via, MediaKey: f.Chiave, FileSHA256: f.Sha, FileEncSHA256: f.ShaCifra, FileLength: &n}}
+		} else if f.Genere == "vocale" {
+			x = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Mimetype: &f.Mime, Seconds: new(uint32(f.Largo)), PTT: new(true), Waveform: f.Onda, ContextInfo: cx,
 				URL: new("https://mmg.whatsapp.net" + f.Via), DirectPath: &f.Via, MediaKey: f.Chiave, FileSHA256: f.Sha, FileEncSHA256: f.ShaCifra, FileLength: &n}}
 		} else {
 			x = &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{Mimetype: &f.Mime, Caption: vuoto(m.Testo), Title: &f.Nome, FileName: &f.Nome, ContextInfo: cx,

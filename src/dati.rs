@@ -16,7 +16,7 @@ pub const INTERRUTTORI: [(&str, bool, bool, &str); 8] = [
     ("suono", true, false, "il suono degli avvisi"),
     ("resta_acceso", false, false, "il motore resta acceso quando la finestra si chiude"),
     ("scarica_foto", true, false, "le foto delle chat aperte si scaricano da sole; spento, al clic"),
-    ("tieni_file", true, false, "foto, video, gif e vocali restano sul PC; spento, si eliminano lasciando la chat"),
+    ("tieni_file", true, false, "foto, video, gif, vocali e audio restano sul PC; spento, si eliminano lasciando la chat"),
     ("ai_telegram", true, true, "dal terminale si leggono le chat di Telegram"),
     ("ai_whatsapp", true, true, "dal terminale si leggono le chat di WhatsApp"),
     ("ai_invia", false, true, "dal terminale si inviano, cambiano ed eliminano messaggi"),
@@ -58,7 +58,7 @@ pub fn in_testo(b: Vec<u8>) -> Option<String> {
 }
 pub fn leggi_testo(p: &Path) -> Option<String> { in_testo(std::fs::read(p).ok()?) }
 
-fn scrivi(p: &Path, testo: &str) -> io::Result<()> {
+pub fn scrivi(p: &Path, testo: &str) -> io::Result<()> {
     if let Some(c) = p.parent() { std::fs::create_dir_all(c)? }
     let mut t = p.as_os_str().to_os_string();
     t.push(".tmp");

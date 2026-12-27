@@ -13,8 +13,8 @@ mod json;
 use json::{Object, Value};
 
 struct M { id: i64, chat: i64, argomento: i64, da: i64, testo: String, data: i64, reazione: Option<String>, risponde: i64, fissato: bool }
-struct Mondo { coda: VecDeque<String>, messaggi: Vec<M>, prossimo: i64, svegliato: bool, api: i64, ordine: i64, archiviate: Vec<i64>, scaricati: Vec<i64>, letti: Vec<(i64, i64)> }
-static MONDO: Mutex<Mondo> = Mutex::new(Mondo { coda: VecDeque::new(), messaggi: Vec::new(), prossimo: 100 << 20, svegliato: false, api: 0, ordine: 1000, archiviate: Vec::new(), scaricati: Vec::new(), letti: Vec::new() });
+struct Mondo { coda: VecDeque<String>, messaggi: Vec<M>, prossimo: i64, svegliato: bool, api: i64, ordine: i64, archiviate: Vec<i64>, scaricati: Vec<i64>, letti: Vec<(i64, i64)>, guasti: i64 }
+static MONDO: Mutex<Mondo> = Mutex::new(Mondo { coda: VecDeque::new(), messaggi: Vec::new(), prossimo: 100 << 20, svegliato: false, api: 0, ordine: 1000, archiviate: Vec::new(), scaricati: Vec::new(), letti: Vec::new(), guasti: 0 });
 static SVEGLIA: Condvar = Condvar::new();
 const IO: i64 = 1;
 const PERSONE: [(i64, &str, &str); 5] = [(1, "Io", ""), (5, "Sara", "Esempio"), (6, "Paolo", "Finto"), (7, "Marta", "Prova"), (8, "Luca", "Archiviato")];
@@ -58,6 +58,10 @@ impl Mondo {
             // una foto che c'e' solo dopo averla chiesta
             "Il mare" => o("messagePhoto").with("caption", testo(&m.testo)).with("photo", o("photo").with("minithumbnail", mini()).with("sizes", vec![o("photoSize").with("width", 800i64).with("height", 500i64).with("photo", file(&self.scaricati, 15, "MARE", 310_000))])),
             "Il gatto" => o("messageAnimation").with("caption", testo("")).with("animation", misure(o("animation")).with("file_name", "gatto.mp4").with("thumbnail", ferma()).with("animation", file(&self.scaricati, 11, "GIF", 90_000))),
+            "\u{1}fissa" => o("messagePinMessage").with("message_id", 0i64),
+            "Il vocale" => o("messageVoiceNote").with("caption", testo("")).with("voice_note", o("voiceNote").with("duration", 3i64).with("voice", file(&self.scaricati, 16, "VOCE", 12_000))),
+            // uno mandato: il file e' quello di chi l'ha mandato
+            v if v.starts_with("vocale|") => { let p: Vec<&str> = v.split('|').collect(); o("messageVoiceNote").with("caption", testo("")).with("voice_note", o("voiceNote").with("duration", p[1].parse::<i64>().unwrap_or(0)).with("voice", o("file").with("id", 17i64).with("size", 5000i64).with("local", o("localFile").with("path", p[2]).with("is_downloading_completed", true)))) }
             "Il programma della gita" => o("messageDocument").with("caption", testo(&m.testo)).with("document", o("document").with("file_name", "programma gita.pdf").with("document", file(&self.scaricati, 12, "DOC", 245_760))),
             "Il backup" => o("messageDocument").with("caption", testo("")).with("document", o("document").with("file_name", "backup.zip").with("document", file(&self.scaricati, 13, "MAI", 52_428_800))),
             "Il tramonto" => o("messageVideo").with("caption", testo(&m.testo)).with("video", misure(o("video")).with("file_name", "tramonto.mp4").with("minithumbnail", mini()).with("thumbnail", ferma()).with("video", file(&self.scaricati, 14, "GIF", 9_000_000))),
@@ -68,7 +72,7 @@ impl Mondo {
         let letti = self.letti.iter().rev().find(|x| x.0 == id).map_or(0, |x| x.1);
         let suoi = || self.messaggi.iter().filter(|m| m.chat == FORUM && m.argomento == id);
         o("forumTopic").with("info", o("forumTopicInfo").with("chat_id", FORUM).with("forum_topic_id", id).with("name", nome).with("is_general", id == 1)).with("last_message", suoi().last().map(|m| self.forma(m)))
-            .with("order", suoi().last().map_or(0, |m| m.id).to_string()).with("unread_count", suoi().filter(|m| m.da != IO && m.id > letti).count()).with("last_read_inbox_message_id", letti)
+            .with("order", suoi().last().map_or(0, |m| m.id).to_string()).with("unread_count", suoi().filter(|m| (m.da != IO || m.testo == "\u{1}fissa") && m.id > letti).count()).with("last_read_inbox_message_id", letti)
             .with("notification_settings", o("chatNotificationSettings").with("use_default_mute_for", true))
     }
     fn forma(&self, m: &M) -> Object {
@@ -124,6 +128,15 @@ impl Mondo {
     }
 
     fn rispondi(&mut self, r: &Object) -> Result<Object, (i64, &'static str)> {
+        // la storia arriva dopo un po', come dalla rete: si vede cosa c'e' prima e cosa dopo
+        if r.get("@type").and_then(Value::as_str) == Some("getChatHistory") && n(r, "from_message_id") != 0 {
+            // solo la prima di una fila: il motore ne fa molte di seguito
+            static ULTIMA: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+            let mut ultima = ULTIMA.lock().unwrap();
+            let ms = std::env::var("THECHAT_FINTA_LENTA").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            if ultima.is_none_or(|x| x.elapsed().as_millis() > 50) { std::thread::sleep(std::time::Duration::from_millis(ms)) }
+            *ultima = Some(std::time::Instant::now());
+        }
         let tipo = r.get("@type").and_then(Value::as_str).unwrap_or("").to_string();
         let (chat, mid) = (n(r, "chat_id"), n(r, "message_id"));
         let ok = || Ok(o("ok"));
@@ -137,6 +150,20 @@ impl Mondo {
             "logOut" | "close" => { self.svegliato = false; self.stato("authorizationStateClosed"); ok() }
             "getOption" => Ok(o("optionValueString").with("value", "finta")),
             "loadChats" => Err((404, "Not Found")),
+            // un offset negativo chiede anche i messaggi dopo: ne da' tre per volta
+            "getChatHistory" | "getForumTopicHistory" if n(r, "offset") < 0 => {
+                let (da, a) = (n(r, "from_message_id"), n(r, "forum_topic_id"));
+                let mut v: Vec<_> = self.messaggi.iter().filter(|m| m.chat == chat && (a == 0 || m.argomento == a) && m.id >= da).take(4).map(|m| self.forma(m)).collect();
+                v.reverse();
+                elenco(v)
+            }
+            // chi e' LENTO la prima volta non risponde in tempo
+            "getChatHistory" if chat == GRUPPO && std::env::var_os("THECHAT_FINTA_GUASTO").is_some() && n(r, "from_message_id") != 0 && { self.guasti += 1; self.guasti == 3 } => Err((500, "Request aborted")),
+            "getMessageAvailableReactions" => {
+                let v: &[&str] = if chat == GRUPPO { &[] } else if chat == FORUM { &["🎉", "👍", "⚡"] } else { &["👍", "👎", "❤", "🔥", "🥰", "👏", "😁", "🤔", "😢", "🎉"] };
+                Ok(o("availableReactions").with("top_reactions", v.iter().map(|e| o("availableReaction").with("type", o("reactionTypeEmoji").with("emoji", *e)).with("needs_premium", false)).collect::<Vec<_>>()).with("recent_reactions", Vec::<Value>::new()).with("popular_reactions", Vec::<Value>::new())
+                    .with("unavailability_reason", if chat == GRUPPO { o("reactionUnavailabilityReasonRestricted").into() } else { Value::Null }))
+            }
             "getChatHistory" => {
                 let da = n(r, "from_message_id");
                 elenco(self.messaggi.iter().rev().filter(|m| m.chat == chat && (da == 0 || m.id < da)).take(n(r, "limit").min(3) as usize).map(|m| self.forma(m)).collect())
@@ -164,7 +191,7 @@ impl Mondo {
             "downloadFile" => {
                 let f = n(r, "file_id");
                 self.scaricati.push(f);
-                let nome = match f { 11 | 14 => "GIF", 12 => "DOC", 15 => "MARE", _ => "MAI" };
+                let nome = match f { 11 | 14 => "GIF", 12 => "DOC", 15 => "MARE", 16 => "VOCE", _ => "MAI" };
                 let f = file(&self.scaricati, f, nome, 90_000);
                 self.di(o("updateFile").with("file", f.clone())); Ok(f)
             }
@@ -179,6 +206,10 @@ impl Mondo {
                 Ok(o("storageStatistics"))
             }
             "cancelDownloadFile" => { self.scaricati.retain(|f| *f != n(r, "file_id")); let f = file(&self.scaricati, n(r, "file_id"), "MAI", 90_000); self.di(o("updateFile").with("file", f)); ok() }
+            "searchChatMessages" if dentro(r, &["filter", "@type"]).is_some() => {
+                let a = dentro(r, &["topic_id", "forum_topic_id"]).and_then(Value::as_integer).unwrap_or(0);
+                elenco(self.messaggi.iter().rev().filter(|m| m.chat == chat && m.fissato && (a == 0 || m.argomento == a)).map(|m| self.forma(m)).collect())
+            }
             "searchChatMessages" | "searchMessages" => {
                 let q = r.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
                 elenco(self.messaggi.iter().rev().filter(|m| (tipo == "searchMessages" || m.chat == chat) && m.testo.to_lowercase().contains(&q)).map(|m| self.forma(m)).collect())
@@ -188,12 +219,14 @@ impl Mondo {
             "getChat" => Ok(o("chat").with("id", chat).with("notification_settings", o("chatNotificationSettings").with("use_default_mute_for", true).with("sound_id", "77"))),
             "sendMessage" => {
                 let t = dentro(r, &["input_message_content", "text", "text"]).or(dentro(r, &["input_message_content", "caption", "text"])).and_then(Value::as_str).unwrap_or("").to_string();
+                let t = match dentro(r, &["input_message_content", "voice_note", "voice_note", "path"]).and_then(Value::as_str) { Some(p) => format!("vocale|{}|{p}", dentro(r, &["input_message_content", "voice_note", "duration"]).and_then(Value::as_integer).unwrap_or(0)), None => t };
                 let argomento = dentro(r, &["topic_id", "forum_topic_id"]).and_then(Value::as_integer).unwrap_or(if chat == FORUM { 1 } else { 0 });
                 let id = self.nuovo(chat, argomento, IO, &t, adesso(), dentro(r, &["reply_to", "message_id"]).and_then(Value::as_integer).unwrap_or(0));
                 let m = self.forma(self.messaggi.last().unwrap());
                 self.di(o("updateNewMessage").with("message", m.clone()));
                 self.ultimo(chat);
                 self.di(o("updateChatDraftMessage").with("chat_id", chat).with("draft_message", Value::Null).with("positions", Vec::<Value>::new()));
+                if t.starts_with("vocale|") { self.di(o("updateMessageSendSucceeded").with("message", m.clone()).with("old_message_id", 1i64)) }
                 if t == "rispondimi" {
                     let chi = if chat < 0 { 6 } else { chat };
                     self.nuovo(chat, argomento, chi, "Eccomi", adesso(), id);
@@ -215,7 +248,7 @@ impl Mondo {
             "setChatDraftMessage" => { self.di(o("updateChatDraftMessage").with("chat_id", chat).with("draft_message", r.get("draft_message").cloned().unwrap_or(Value::Null)).with("positions", Vec::<Value>::new())); ok() }
             "toggleChatIsPinned" => { self.ordine += 1; let si = matches!(r.get("is_pinned"), Some(Value::Bool(true))); let p = self.posizione(chat, self.ordine + if si { 1 << 40 } else { 0 }, si); self.di(o("updateChatPosition").with("chat_id", chat).with("position", p)); ok() }
             "setChatNotificationSettings" => { self.di(o("updateChatNotificationSettings").with("chat_id", chat).with("notification_settings", r.get("notification_settings").cloned().unwrap_or(Value::Null))); ok() }
-            "viewMessages" => { let u = r.get("message_ids").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_integer).max().unwrap_or(0); if let Some(a) = self.messaggi.iter().find(|m| m.id == u).map(|m| m.argomento).filter(|a| *a != 0) { self.letti.push((a, u)); self.di(o("updateForumTopic").with("chat_id", chat).with("forum_topic_id", a).with("last_read_inbox_message_id", u)) } self.di(o("updateChatReadInbox").with("chat_id", chat).with("last_read_inbox_message_id", u).with("unread_count", 0i64)); ok() }
+            "viewMessages" => { let u = r.get("message_ids").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_integer).max().unwrap_or(0); if let Some(a) = self.messaggi.iter().find(|m| m.id == u).map(|m| m.argomento).filter(|a| *a != 0) { self.letti.push((a, u)); self.di(o("updateForumTopic").with("chat_id", chat).with("forum_topic_id", a).with("last_read_inbox_message_id", u)); return ok() } /* il conto del gruppo resta com'era, come fa Telegram */ self.di(o("updateChatReadInbox").with("chat_id", chat).with("last_read_inbox_message_id", u).with("unread_count", 0i64)); ok() }
             "toggleChatIsMarkedAsUnread" => { self.di(o("updateChatIsMarkedAsUnread").with("chat_id", chat).with("is_marked_as_unread", r.get("is_marked_as_unread").cloned().unwrap_or(Value::Null))); ok() }
             "forwardMessages" => {
                 let id = r.get("message_ids").and_then(Value::as_list).and_then(|v| v.first()?.as_integer()).unwrap_or(0);
@@ -227,7 +260,14 @@ impl Mondo {
             "pinChatMessage" | "unpinChatMessage" => {
                 let i = trovato.ok_or((400, "Message not found"))?;
                 self.messaggi[i].fissato = tipo == "pinChatMessage";
-                self.di(o("updateMessageIsPinned").with("chat_id", chat).with("message_id", mid).with("is_pinned", self.messaggi[i].fissato)); ok()
+                self.di(o("updateMessageIsPinned").with("chat_id", chat).with("message_id", mid).with("is_pinned", self.messaggi[i].fissato));
+                if tipo == "pinChatMessage" {
+                    let argomento = self.messaggi[i].argomento;
+                    self.nuovo(chat, argomento, IO, "\u{1}fissa", adesso(), 0);
+                    let m = self.forma(self.messaggi.last().unwrap());
+                    self.di(o("updateNewMessage").with("message", m)); self.ultimo(chat);
+                }
+                ok()
             }
             "leaveChat" if chat < 0 => { self.di(o("updateSupergroup").with("supergroup", o("supergroup").with("id", -1000000000000 - chat).with("member_count", 3i64).with("status", o("chatMemberStatusLeft")))); self.sparisci(chat); ok() }
             "deleteChatHistory" if chat > 0 => { self.messaggi.retain(|m| m.chat != chat); self.sparisci(chat); ok() }

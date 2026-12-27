@@ -50,7 +50,7 @@ export component Impostazioni inherits Flickable {
         Rectangle { height: 1px; background: Tema.filo-fioco; }
         Titolo { text: "FILE SUL PC"; }
         Voce { nome: "scarica_foto"; scritta: "Scarica le foto da sole"; detto: "Spento, vedi un'anteprima sfocata e la foto si scarica solo quando la premi. Video, GIF e documenti aspettano sempre il clic."; accesa: Stato.scarica-foto; }
-        Voce { nome: "tieni_file"; scritta: "Tieni foto e video sul PC"; detto: "Spento, foto, video, GIF e vocali si eliminano dal PC quando lasci la chat: per rivederli si riscaricano. I documenti restano."; accesa: Stato.tieni-file; }
+        Voce { nome: "tieni_file"; scritta: "Tieni foto e video sul PC"; detto: "Spento, foto, video, GIF, vocali e audio si eliminano dal PC quando lasci la chat: per riaverli si riscaricano. I documenti restano."; accesa: Stato.tieni-file; }
         if root.dentro: HorizontalLayout {
             spacing: 16px;
             Text { horizontal-stretch: 1; text: root.sicuro-file ? "Elimina dal PC foto, video e documenti scaricati, comprese le modifiche che hai fatto ai documenti. Su Telegram restano; WhatsApp li tiene per poco, poi serve il telefono acceso. Premi ancora per eliminare." : Stato.spazio; color: Tema.testo-fioco; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }

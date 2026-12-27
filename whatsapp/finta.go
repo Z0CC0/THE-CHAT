@@ -217,6 +217,10 @@ func (r *reteFinta) SendMessage(_ context.Context, j types.JID, m *waE2E.Message
 				r.p.novita(&events.Message{Info: r.info(j, chi, b), Message: di("da togliere")})
 				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(), Key: &waCommon.MessageKey{ID: &a}, EditedMessage: di("seconda stesura")}}})
 				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: &b}}}})
+			case "PARLAMI": // manda indietro un vocale; il file lo da' la prova
+				b, _ := os.ReadFile(os.Getenv("THECHAT_WAFINTA_VOCE"))
+				u, _ := r.Upload(sfondo, b, whatsmeow.MediaAudio)
+				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Mimetype: new("audio/ogg; codecs=opus"), Seconds: new(uint32(3)), PTT: new(true), DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileSHA256: u.FileSHA256, FileEncSHA256: u.FileEncSHA256, FileLength: &u.FileLength}}})
 			case "FISSA":
 				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: &waE2E.Message{PinInChatMessage: &waE2E.PinInChatMessage{Type: waE2E.PinInChatMessage_PIN_FOR_ALL.Enum(), Key: &waCommon.MessageKey{ID: &id}}}})
 			case "TELEFONO": // la persona toglie il collegamento dal telefono
@@ -257,8 +261,8 @@ func (r *reteFinta) DownloadMediaWithPathToFile(ctx context.Context, via string,
 	_, e := f.Write(b)
 	return e
 }
-func (r *reteFinta) MarkRead(_ context.Context, ids []types.MessageID, _ time.Time, chat, chi types.JID, _ ...types.ReceiptType) error {
-	r.nota("letto", chat.String(), chi.String(), ids)
+func (r *reteFinta) MarkRead(_ context.Context, ids []types.MessageID, _ time.Time, chat, chi types.JID, x ...types.ReceiptType) error {
+	r.nota(map[bool]string{true: "ascoltato", false: "letto"}[len(x) > 0 && x[0] == types.ReceiptTypePlayed], chat.String(), chi.String(), ids)
 	return nil
 }
 func (r *reteFinta) SendPresence(_ context.Context, s types.Presence) error {

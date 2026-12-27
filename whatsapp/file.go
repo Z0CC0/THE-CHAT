@@ -90,7 +90,7 @@ func estrai(m *waE2E.Message) *Estratto {
 		if m.AudioMessage.GetPTT() {
 			t = "vocale"
 		}
-		return media(t, m.AudioMessage, "", "", 0, 0, nil)
+		return media(t, m.AudioMessage, "", "", m.AudioMessage.GetSeconds(), 0, nil) // quanto dura sta in Largo
 	case m.DocumentMessage != nil:
 		x := m.DocumentMessage
 		nome := x.GetFileName()

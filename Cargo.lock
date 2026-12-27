@@ -2848,6 +2848,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "opus-pure"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2da4787754eb8715b77c17af519b5de1e1c37d8fdb009c5aac8ae4c14da8fa79"
+
+[[package]]
 name = "orbclient"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4036,13 +4042,15 @@ checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
 name = "the-chat"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "image",
+ "opus-pure",
  "png 0.17.16",
  "qrcodegen",
  "raw-window-handle",
+ "skia-safe",
  "slint",
  "slint-build",
  "windows",

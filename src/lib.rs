@@ -11,3 +11,7 @@ pub mod risposte;
 pub mod segreti;
 pub mod td;
 pub mod telegram;
+pub mod vocale;
+pub mod link;
+pub mod emoji;
+pub mod memoria;

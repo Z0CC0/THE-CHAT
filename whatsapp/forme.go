@@ -176,6 +176,13 @@ func (p *Ponte) contenuto(m *Msg) O {
 		}
 		return O{"@type": t, "caption": did, fuori: O{"file_name": f.Nome, "width": f.Largo, "height": f.Alto, "minithumbnail": mini, dentro: p.formaFile(f)}}
 	}
+	suono := func(t, fuori, dentro string) O {
+		f := p.file(m.File)
+		if f == nil {
+			return O{"@type": "messageUnsupported"}
+		}
+		return O{"@type": t, "caption": did, fuori: O{"file_name": f.Nome, "duration": f.Largo, dentro: p.formaFile(f)}}
+	}
 	switch m.Tipo {
 	case "testo":
 		return O{"@type": "messageText", "text": did}
@@ -190,11 +197,11 @@ func (p *Ponte) contenuto(m *Msg) O {
 	case "file":
 		return media("messageDocument", "document", "document")
 	case "audio":
-		return media("messageAudio", "audio", "audio")
+		return suono("messageAudio", "audio", "audio")
 	case "gif":
 		return media("messageAnimation", "animation", "animation")
 	case "vocale":
-		return media("messageVoiceNote", "voice_note", "voice")
+		return suono("messageVoiceNote", "voice_note", "voice")
 	case "videomessaggio":
 		return media("messageVideoNote", "video_note", "video")
 	case "sticker":

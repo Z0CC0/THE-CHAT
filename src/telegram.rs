@@ -65,6 +65,8 @@ pub struct Allegato {
     pub largo: i64, pub alto: i64, pub miniatura: Option<(i64, Option<String>)>,
     /// La stessa immagine, minuscola e sfocata, arrivata insieme al messaggio (JPEG in base64): si vede senza scaricare niente.
     pub mini: String,
+    /// Quanto dura un vocale o un audio; 0 se non si sa.
+    pub secondi: i64,
 }
 
 /// Una delle chat dentro un gruppo diviso in argomenti.
@@ -106,6 +108,10 @@ pub struct Modello {
     mute: [bool; 3],
     /// La chat che la finestra mostra (0: nessuna).
     pub guardata: i64,
+    /// I messaggi fissati gia' chiesti, dal piu' recente, per chat e argomento. Se ne cambia uno si richiedono.
+    pub fissati: HashMap<(i64, i64), Vec<Messaggio>>,
+    /// Cresce quando `fissati` non vale piu': una risposta partita prima si butta.
+    pub fissati_giro: u64,
     /// Cresce a ogni cambiamento che si vede: la finestra rilegge quando cambia.
     pub revisione: u64,
 }
@@ -142,7 +148,7 @@ fn contenuto(c: &Object) -> (String, String, Option<Allegato>) {
     let did = || formattato(c, "caption");
     let di = |fuori: &str, dentro: &str, nome: &str| ogg(c, fuori).and_then(|x| {
         let mut a = allegato(ogg(x, dentro), if t(x, "file_name").is_empty() { nome } else { t(x, "file_name") })?;
-        (a.largo, a.alto, a.mini) = (n(x, "width"), n(x, "height"), mini(x));
+        (a.largo, a.alto, a.mini, a.secondi) = (n(x, "width"), n(x, "height"), mini(x), n(x, "duration"));
         // solo i formati che la finestra sa disegnare
         let ferma = ogg(x, "thumbnail").filter(|m| matches!(ogg(m, "format").map(tipo), Some("thumbnailFormatJpeg" | "thumbnailFormatPng" | "thumbnailFormatWebp")));
         a.miniatura = ferma.and_then(|m| allegato(ogg(m, "file"), "")).map(|f| (f.id, f.percorso));
@@ -168,9 +174,34 @@ fn contenuto(c: &Object) -> (String, String, Option<Allegato>) {
         "messagePoll" => ("sondaggio", ogg(c, "poll").map(|p| formattato(p, "question")).unwrap_or_default(), None),
         "messageExpiredPhoto" | "messageExpiredVideo" | "messageExpiredVoiceNote" | "messageExpiredVideoNote" => ("scaduto", String::new(), None),
         "messageSoloDalTelefono" => ("solo dal telefono", String::new(), None),   // «visualizza una volta» di WhatsApp
+        _ if servizio(c).is_some() => ("servizio", String::new(), None),   // il testo lo completa `messaggio`, che sa di chi e'
         _ => ("altro", String::new(), None),
     };
     (tipo.into(), testo, file)
+}
+
+/// Gli avvisi che Telegram scrive da solo nelle chat: come si dicono di se', e di un altro (dopo il suo nome).
+fn servizio(c: &Object) -> Option<(String, String)> {
+    let v = |io: &str, altri: &str, resto: &str| Some((format!("{io} {resto}"), format!("{altri} {resto}")));
+    let ha = |resto: &str| v("Hai", "ha", resto);
+    match tipo(c) {
+        "messagePinMessage" => ha("fissato un messaggio"),
+        "messageForumTopicCreated" => ha(&format!("creato l'argomento «{}»", t(c, "name"))),
+        "messageForumTopicEdited" => ha("modificato l'argomento"),
+        "messageForumTopicIsClosedToggled" => ha(if b(c, "is_closed") { "chiuso l'argomento" } else { "riaperto l'argomento" }),
+        "messageBasicGroupChatCreate" | "messageSupergroupChatCreate" => ha(&format!("creato «{}»", t(c, "title"))),
+        "messageChatChangeTitle" => ha(&format!("cambiato il nome in «{}»", t(c, "title"))),
+        "messageChatChangePhoto" => ha("cambiato la foto"),
+        "messageChatDeletePhoto" => ha("tolto la foto"),
+        "messageChatSetMessageAutoDeleteTime" => ha("cambiato l'eliminazione automatica dei messaggi"),
+        "messageChatAddMembers" => ha("aggiunto qualcuno al gruppo"),
+        "messageChatDeleteMember" => ha("tolto qualcuno, o lasciato il gruppo"),
+        "messageChatJoinByLink" | "messageChatJoinByRequest" => Some(("Ora fai parte del gruppo".into(), "ora fa parte del gruppo".into())),
+        "messageVideoChatStarted" => ha("avviato una videochat"),
+        "messageScreenshotTaken" => ha("fatto una schermata della chat"),
+        "messageContactRegistered" => Some(("Ora sei su Telegram".into(), "ora è su Telegram".into())),
+        _ => None,
+    }
 }
 
 impl Messaggio {
@@ -178,7 +209,7 @@ impl Messaggio {
     pub fn in_breve(&self) -> String {
         let testo = self.testo.split_whitespace().collect::<Vec<_>>().join(" ");
         match (self.tipo.as_str(), testo.is_empty()) {
-            ("testo", _) => testo,
+            ("testo" | "servizio", _) => testo,
             (tipo, true) => format!("[{tipo}]"),
             (tipo, false) => format!("[{tipo}] {testo}"),
         }
@@ -197,6 +228,7 @@ impl Modello {
     pub fn messaggio(&self, o: &Object) -> Messaggio {
         let (tipo_, testo, file) = ogg(o, "content").map(contenuto).unwrap_or_default();
         let (id, chat, mio) = (n(o, "id"), n(o, "chat_id"), b(o, "is_outgoing"));
+        let testo = match ogg(o, "content").and_then(servizio) { Some((io, _)) if mio => io, Some((_, altri)) => format!("{} {altri}", self.nome_di(ogg(o, "sender_id"))).trim().into(), None => testo };
         let argomento = ogg(o, "topic_id").filter(|a| tipo(a) == "messageTopicForum").map_or(0, |a| n(a, "forum_topic_id"));
         let letti = self.argomento_di(chat, argomento).map(|a| a.letti_da_loro).or(self.chat.get(&chat).map(|c| c.letti_da_loro)).unwrap_or(0);
         let stato = ogg(o, "sending_state").map(tipo).unwrap_or("");
@@ -229,6 +261,12 @@ impl Modello {
     pub fn tutte(&self) -> Vec<&Chat> { [self.in_ordine(), self.archiviate()].concat() }
 
     pub fn e_forum(&self, c: &Chat) -> bool { c.genere == Genere::Gruppo && self.forum.contains(&c.altro) }
+
+    /// Quanti non letti. Leggere un argomento non abbassa il conto che Telegram tiene per il gruppo intero: di un gruppo
+    /// diviso contano quelli degli argomenti, appena si sanno.
+    pub fn non_letti(&self, c: &Chat) -> i64 {
+        match self.argomenti.get(&c.id).filter(|_| self.e_forum(c)) { Some(v) => v.iter().filter(|a| !a.nascosto).map(|a| a.non_letti).sum(), None => c.non_letti }
+    }
 
     pub fn argomento_di(&self, chat: i64, id: i64) -> Option<&Argomento> { if id == 0 { None } else { self.argomenti.get(&chat)?.iter().find(|a| a.id == id) } }
 
@@ -316,6 +354,10 @@ impl Modello {
     pub fn applica(&mut self, quale: usize, o: &Object) -> Option<Messaggio> {
         let id = n(o, "chat_id");
         let mut avviso = None;
+        if matches!(tipo(o), "updateMessageIsPinned" | "updateMessageContent") || (tipo(o) == "updateDeleteMessages" && b(o, "is_permanent")) {
+            self.fissati_giro += 1;
+            self.fissati.retain(|k, _| k.0 != id);
+        }
         match tipo(o) {
             "updateAuthorizationState" => {
                 let s = ogg(o, "authorization_state")?;

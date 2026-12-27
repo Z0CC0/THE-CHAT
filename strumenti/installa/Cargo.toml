@@ -1,6 +1,6 @@
 [package]
 name = "installa"
-version = "0.1.1"
+version = "0.1.2"
 description = "L'installatore di THE CHAT: un exe solo con dentro il pacchetto"
 edition = "2021"
 publish = false

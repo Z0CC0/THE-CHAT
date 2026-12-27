@@ -1,12 +1,38 @@
 """LA PROVA DEL TESTO SCELTO COL MOUSE: la finestra vera, mai mostrata, col Telegram finto. Niente rete, niente account.
    python prove/scelta.py [cartella per le foto]      serve `sh strumenti/costruisci.sh finta`, e il Telegram finto che costruisce prove/prova.py; e Pillow.
-   Passa dagli appunti di Windows: il testo che c'era ci torna alla fine. Se c'e' altro (un'immagine, dei file) non parte."""
-import http.client, json, os, pathlib, shutil, subprocess, sys, tempfile, time
+   Gira in una stazione di Windows sua, con appunti suoi: quelli della persona non si toccano."""
+import ctypes, http.client, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 from PIL import Image
+
+STAZIONE = """import ctypes
+u = ctypes.WinDLL('user32'); u.GetProcessWindowStation.restype = ctypes.c_void_p
+b = ctypes.create_unicode_buffer(200); u.GetUserObjectInformationW(ctypes.c_void_p(u.GetProcessWindowStation()), 2, b, 400, None); print(b.value)"""
+def altrove():
+    """Gli appunti sono di ogni stazione di Windows: la prova si riavvia in una nuova, e parte solo se anche i suoi figli ci stanno dentro."""
+    if "--isolata" in sys.argv:
+        dove = subprocess.run([sys.executable, "-c", STAZIONE], capture_output=True, text=True).stdout.strip()
+        if not dove or dove.lower() == "winsta0": sys.exit("la prova non e' isolata: toccherebbe gli appunti della persona")
+        return
+    import msvcrt
+    P, u, k = ctypes.c_void_p, ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    for f in (u.CreateWindowStationW, u.CreateDesktopW, u.GetProcessWindowStation): f.restype = P
+    prima, s, nome = u.GetProcessWindowStation(), u.CreateWindowStationW(None, 0, 0x37F, None), ctypes.create_unicode_buffer(200)
+    assert s and u.GetUserObjectInformationW(P(s), 2, nome, 400, None)
+    u.SetProcessWindowStation(P(s)); d = u.CreateDesktopW("Default", None, None, 0, 0x1FF, None); u.SetProcessWindowStation(P(prima)); assert d
+    class Avvio(ctypes.Structure): _fields_ = [("cb", ctypes.c_uint32), ("_1", P), ("desktop", ctypes.c_wchar_p), ("_2", P), ("_3", ctypes.c_uint32 * 7), ("segni", ctypes.c_uint32), ("_4", ctypes.c_uint32), ("_5", P), ("entra", P), ("esce", P), ("errori", P)]
+    class Nato(ctypes.Structure): _fields_ = [("processo", P), ("filo", P), ("_", ctypes.c_uint32 * 2)]
+    a, n, codice = Avvio(desktop=nome.value + "\\Default", segni=0x100), Nato(), ctypes.c_uint32(1)
+    a.cb = ctypes.sizeof(a); sys.stdout.flush()
+    a.esce, a.errori = (msvcrt.get_osfhandle(x.fileno()) for x in (sys.stdout, sys.stderr))
+    for x in (a.esce, a.errori): k.SetHandleInformation(P(x), 1, 1)
+    riga = ctypes.create_unicode_buffer(subprocess.list2cmdline([sys.executable, *sys.argv, "--isolata"]))
+    assert k.CreateProcessW(None, riga, None, None, True, 0x08000000, None, None, ctypes.byref(a), ctypes.byref(n)), "non riesco a isolare la prova"
+    k.WaitForSingleObject(P(n.processo), 180_000); k.GetExitCodeProcess(P(n.processo), ctypes.byref(codice)); sys.exit(codice.value)
+altrove()
 
 R = pathlib.Path(__file__).resolve().parent.parent
 T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-scelta-"))
-FOTO = pathlib.Path(sys.argv[1]).resolve() if sys.argv[1:] else T
+FOTO = pathlib.Path(sys.argv[1]).resolve() if sys.argv[1:] and sys.argv[1] != "--isolata" else T
 PORTA, EXE = "8814", R / "target/release"
 AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"),
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl"), "THECHAT_FINTA_DOC": str(T / "gita.pdf")}
@@ -19,8 +45,6 @@ def http_(via, corpo):
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=20)
     c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json"}); return json.loads(c.getresponse().read())
 def comando(id, **p): r = http_("/commands", {"id": id, "params": p, "finestra": True}); assert r["ok"], r
-def ps(c, **k): return subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -A System.Windows.Forms; $C=[Windows.Forms.Clipboard]; " + c], capture_output=True, text=True, encoding="utf-8", **k).stdout
-
 FRASE = "Una frase abbastanza lunga da andare a capo da sola quando il fumetto arriva alla larghezza massima, quindi al sessanta per cento dello spazio disponibile."
 # a 1280x760: dove comincia FRASE, e quanto sono sotto la seconda e la terza riga
 SX, R2, R3 = 702, 17, 33
@@ -93,14 +117,11 @@ def giro():
     ok("il clic su un messaggio tagliato non muove la chat", f("tagliato") == f("tagliato2") != f("ferma"))
     ok("la rotella sopra il testo scorre", f("tagliato") != f("fondo") == f("ferma2"))
 
-if "si" not in ps("if (!$C::GetDataObject() -or !$C::GetDataObject().GetFormats().Count -or $C::ContainsText()) {'si'}"): sys.exit("negli appunti c'e' altro che testo: non li tocco")
-appunti = ps("[Console]::Out.Write($C::GetText())")
 (T / "gita.pdf").write_bytes(b"%PDF-1.4 finto")
 m = subprocess.Popen([str(EXE / "thechat-engine.exe")], env=AMB, stdout=subprocess.PIPE, text=True); m.stdout.readline()
 try: giro()
 finally:
     m.kill(); m.wait()
-    ps("$t=[Console]::In.ReadToEnd(); if ($t) { $C::SetText($t) } else { $C::Clear() }", input=appunti)
     if not male: shutil.rmtree(T, ignore_errors=True)
 print(f"\n{len(male)} errori, tracce in {T}" if male else "\ntutto OK")
 sys.exit(bool(male))

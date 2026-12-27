@@ -157,6 +157,7 @@ func (p *Ponte) entra() {
 		return
 	}
 	p.pronto = true
+	p.importato = time.Now() // anche l'avvio lascia memoria da rendere
 	p.io = p.idDi(*p.cli.Store.ID, p.cli.Store.LID)
 	manda("updateOption", O{"name": "my_id", "value": O{"value": p.io}})
 	p.presenta(p.io)

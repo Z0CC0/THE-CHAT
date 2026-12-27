@@ -116,7 +116,7 @@ unsafe fn quadro(q: &IMFSample, largo: u32, alto: u32, passo: i32) -> windows::c
 }
 
 /// Cio' che si chiede a un video che suona. `Evento` lo manda Windows.
-pub enum Ordine { Pausa, Vai(f64), Muto(bool), Ferma, Evento(MF_MEDIA_ENGINE_EVENT) }
+pub enum Ordine { Pausa, Vai(f64), Muto(bool), Veloce(f64), Ferma, Evento(MF_MEDIA_ENGINE_EVENT) }
 
 /// Dov'e' il video, in secondi.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -206,6 +206,51 @@ unsafe fn guida(l: &IMFMediaEngine, p: &Path, lato: u32, muto: bool, ordini: &mp
             let durata = l.GetDuration();
             let punto = Punto { tempo: l.GetCurrentTime(), durata: if durata.is_finite() { durata } else { 0.0 }, corre: !l.IsPaused().as_bool() && !l.IsEnded().as_bool() };
             if quadro.is_some() || punto.corre != detto.corre || (punto.tempo - detto.tempo).abs() > 0.2 { detto = punto; mostra(quadro, punto) }
+        }
+    }
+}
+
+/// Suona un audio fino in fondo, o finche' non arriva `Ferma`. In pausa il filo dorme. Falso se Windows non lo sa leggere.
+pub fn audio(p: &Path, veloce: f64, muto: bool, (manda, ordini): (mpsc::Sender<Ordine>, mpsc::Receiver<Ordine>), mut mostra: impl FnMut(Punto)) -> bool {
+    // SAFETY: come in `video`.
+    unsafe {
+        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() { return false }
+        let bene = MFStartup(MF_VERSION, MFSTARTUP_FULL).is_ok() && {
+            let r = lettore(manda).and_then(|l| { let r = ascolta(&l, p, veloce, muto, &ordini, &mut mostra); let _ = l.Shutdown(); r });
+            let _ = MFShutdown();
+            r.unwrap_or(false)
+        };
+        CoUninitialize();
+        bene
+    }
+}
+
+unsafe fn ascolta(l: &IMFMediaEngine, p: &Path, veloce: f64, muto: bool, ordini: &mpsc::Receiver<Ordine>, mostra: &mut dyn FnMut(Punto)) -> windows::core::Result<bool> {
+    unsafe {
+        l.SetMuted(muto)?;
+        l.SetDefaultPlaybackRate(veloce)?;
+        l.SetSource(&BSTR::from(p.to_string_lossy().as_ref()))?;
+        l.Play()?;
+        let (inizio, mut pronto, mut corre) = (Instant::now(), false, true);
+        loop {
+            match ordini.recv_timeout(if corre { Duration::from_millis(100) } else { Duration::from_secs(3600) }) {
+                Ok(Ordine::Ferma) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(true),
+                Ok(Ordine::Pausa) => if l.IsPaused().as_bool() { l.Play()? } else { l.Pause()? },
+                Ok(Ordine::Vai(dove)) => {
+                    // della barra trascinata conta l'ultimo punto; il resto, se c'e', viene subito dopo
+                    let durata = l.GetDuration();
+                    if durata.is_finite() { l.SetCurrentTime(dove.clamp(0.0, 1.0) * durata)? }
+                }
+                Ok(Ordine::Veloce(v)) => { l.SetDefaultPlaybackRate(v)?; l.SetPlaybackRate(v)? }
+                Ok(Ordine::Evento(MF_MEDIA_ENGINE_EVENT_ERROR)) => return Ok(false),
+                Ok(Ordine::Evento(MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA)) => { if !l.HasAudio().as_bool() { return Ok(false) } l.SetPlaybackRate(veloce)?; pronto = true }
+                _ => {}
+            }
+            if l.IsEnded().as_bool() { return Ok(true) }
+            if !pronto { if inizio.elapsed() > Duration::from_secs(20) { return Ok(false) } continue }
+            corre = !l.IsPaused().as_bool();
+            let durata = l.GetDuration();
+            mostra(Punto { tempo: l.GetCurrentTime(), durata: if durata.is_finite() { durata } else { 0.0 }, corre });
         }
     }
 }

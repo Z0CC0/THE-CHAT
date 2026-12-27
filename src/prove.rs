@@ -1,5 +1,5 @@
 //! PROVE, senza mostrare la finestra: `--gesti "<ms>:<gesto>:<cosa>;…"`, l'ultimo e' `esci:`.
-//! clic:x,y  doppio:x,y  premi:x,y  muovi:x,y  molla:x,y  scelto:nota (scrive chi ha il testo scelto)  ctrl:c  destro:x,y  rotella:x,y,quanto  tasti:testo  invio:  a-capo:  esc:  freccia:destra  allega:file  misura:1280x760  foto:file.png  esci:
+//! clic:x,y  doppio:x,y  premi:x,y  muovi:x,y  molla:x,y  scelto:nota (scrive chi ha il testo scelto)  dove:nota (che pezzo di storia c'e' e quali reazioni)  guarda: (come se la finestra fosse in primo piano)  suona:nota (l'audio e la registrazione)  ctrl:c  destro:x,y  rotella:x,y,quanto  tasti:testo  invio:  a-capo:  esc:  freccia:destra  allega:file  misura:1280x760  foto:file.png  esci:
 use std::time::Duration;
 
 use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -19,6 +19,9 @@ fn foto(ui: &Principale, file: &str) -> Result<(), Box<dyn std::error::Error>> {
     p.write_header()?.write_image_data(i.as_bytes())?;
     Ok(())
 }
+
+/// La persona finta sta guardando la finestra: cio' che c'e' davanti si segna letto.
+pub static GUARDA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn gesti(ui: &Principale, gesti: &str) {
     ui.window().set_size(slint::PhysicalSize::new(1280, 760));
@@ -46,6 +49,9 @@ pub fn gesti(ui: &Principale, gesti: &str) {
                 ("premi", [x, y]) => { let position = slint::LogicalPosition::new(*x, *y); f.dispatch_event(WindowEvent::PointerMoved { position }); f.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left }) }
                 ("muovi", [x, y]) => f.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(*x, *y) }),
                 ("molla", [x, y]) => f.dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(*x, *y), button: PointerEventButton::Left }),
+                ("dove", _) => { crate::con(|f, ui| { let s = ui.global::<crate::Stato>(); println!("{cosa}: {}", the_chat::json::compact(&the_chat::json::Object::new().with("righe", f.messaggi.len()).with("primo", f.messaggi.first().map_or("", |m| m.testo.as_str())).with("ultimo", f.messaggi.last().map_or("", |m| m.testo.as_str())).with("staccata", s.get_staccata()).with("fondo", s.get_fondo()).with("cima", !s.get_altri_vecchi()).with("reazioni", slint::Model::iter(&s.get_reazioni()).map(|e| e.to_string()).collect::<Vec<_>>()).with("perche", s.get_reazioni_perche().as_str()).with("avviso", s.get_avviso().as_str()).with("foto", f.foto.len()).into())) }); }
+                ("guarda", _) => GUARDA.store(true, std::sync::atomic::Ordering::Relaxed),
+                ("suona", _) => { let s = ui.global::<crate::Stato>(); println!("{cosa}: suona={:?} corre={} punto={:.2} tempo={:?} veloce={} registra={} detto={:?} avviso={:?}", s.get_suona().as_str(), s.get_suona_corre(), s.get_suona_punto(), s.get_suona_tempo().as_str(), s.get_suona_veloce(), s.get_registra(), s.get_registra_tempo().as_str(), s.get_avviso().as_str()) }
                 ("scelto", _) => { let s = ui.global::<crate::Stato>(); println!("{cosa}: scelto={:?} bozza={:?}", s.get_scelto().as_str(), s.get_bozza().as_str()) }
                 ("ctrl", _) => {
                     let m: slint::SharedString = Key::Control.into();

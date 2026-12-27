@@ -93,9 +93,10 @@ type File struct {
 	ID, Chat              int64
 	WID, Genere, Nome     string
 	Mime                  string
-	Byte, Largo, Alto     int64
+	Byte, Largo, Alto     int64 // di audio e vocali Largo sono i secondi
 	Percorso, Via         string
 	Chiave, Sha, ShaCifra []byte
+	Onda                  []byte // di un vocale che parte; non si conserva
 }
 
 const colMsg = "chat,id,wid,autore,indirizzo,mio,data,modificato,tipo,testo,file,mini,risponde_a,stato,scade,fissato"
