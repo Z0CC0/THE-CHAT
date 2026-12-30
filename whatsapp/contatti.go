@@ -99,6 +99,19 @@ func (p *Ponte) cercaContatti(q string, quanti int) (O, error) {
 	return O{"@type": "contatti", "contatti": f}, nil
 }
 
+// chatDi: la chat che c'e' gia' con una persona, anche se WhatsApp la conosce solo con l'indirizzo nascosto. 0 se non c'e'.
+func (p *Ponte) chatDi(j types.JID) int64 {
+	if id := p.ids[j.String()]; id != 0 {
+		return id
+	}
+	if numero(j) {
+		if a, _ := p.cli.Store.LIDs.GetLIDForPN(sfondo, j); !a.IsEmpty() {
+			return p.ids[a.ToNonAD().String()]
+		}
+	}
+	return 0
+}
+
 func (p *Ponte) trovato(j types.JID, nome string, contatto bool) O {
 	sotto := ""
 	if !contatto {
@@ -108,7 +121,7 @@ func (p *Ponte) trovato(j types.JID, nome string, contatto bool) O {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return O{"jid": j.String(), "nome": nome, "sotto": sotto, "contatto": contatto, "chat": p.ids[j.String()]}
+	return O{"jid": j.String(), "nome": nome, "sotto": sotto, "contatto": contatto, "chat": p.chatDi(j)}
 }
 
 // apriContatto apre la chat con chi si e' trovato cercando, senza mandare niente: entra nell'elenco col primo messaggio.
@@ -119,17 +132,18 @@ func (p *Ponte) apriContatto(jid string, puo bool) (O, error) {
 		return nil, Guasto{400, "questo contatto non c'è"}
 	}
 	p.mu.Lock()
-	cli, rete, pronto, noto := p.cli, p.rete, p.db != nil && p.pronto, p.ids[j.String()] != 0
+	cli, rete, pronto, noto := p.cli, p.rete, p.db != nil && p.pronto, p.db != nil && p.chatDi(j) != 0
 	p.mu.Unlock()
 	if !pronto {
 		return nil, Guasto{401, "WhatsApp non è collegato: si entra dalla finestra"}
 	}
+	var alt types.JID
 	if !noto && numero(j) {
 		if c, _ := cli.Store.Contacts.GetContact(sfondo, j); c.FullName == "" && c.FirstName == "" {
 			if !puo {
 				return nil, Guasto{403, "questo numero non è in rubrica, e cercarlo dal terminale è spento: serve l'interruttore ai_invia"}
 			}
-			if j, e = cercaNumero(rete, j.User); e != nil {
+			if j, alt, e = cercaNumero(rete, j.User); e != nil {
 				return nil, e
 			}
 		}
@@ -139,25 +153,29 @@ func (p *Ponte) apriContatto(jid string, puo bool) (O, error) {
 	if p.db == nil {
 		return nil, Guasto{401, "WhatsApp non è collegato: si entra dalla finestra"}
 	}
-	c := p.apriChat(j, types.EmptyJID)
+	c := p.apriChat(j, alt)
+	p.salva(c)
 	p.mostra(c)
 	return p.formaChat(c), nil
 }
 
-// cercaNumero chiede a WhatsApp se un numero c'e'.
-func cercaNumero(rete Rete, n string) (types.JID, error) {
+// cercaNumero chiede a WhatsApp se un numero c'e'. Vale il numero che dice lei: in certi Paesi ne esistono due forme.
+func cercaNumero(rete Rete, n string) (j, nascosta types.JID, _ error) {
 	ctx, basta := context.WithTimeout(sfondo, 5*time.Second)
 	defer basta()
 	v, e := rete.IsOnWhatsApp(ctx, []string{"+" + n})
 	if e != nil {
-		return types.EmptyJID, Guasto{502, "WhatsApp non risponde: riprova fra poco"}
+		return j, nascosta, Guasto{502, "WhatsApp non risponde: riprova fra poco"}
 	}
 	for _, x := range v {
 		if x.IsIn && numero(x.PhoneNumber) {
-			return x.PhoneNumber.ToNonAD(), nil
+			if nascosto(x.JID) {
+				nascosta = x.JID.ToNonAD()
+			}
+			return x.PhoneNumber.ToNonAD(), nascosta, nil
 		} else if x.IsIn && numero(x.JID) {
-			return x.JID.ToNonAD(), nil
+			return x.JID.ToNonAD(), nascosta, nil
 		}
 	}
-	return types.EmptyJID, Guasto{404, "il numero +" + n + " non è su WhatsApp"}
+	return j, nascosta, Guasto{404, "il numero +" + n + " non è su WhatsApp"}
 }

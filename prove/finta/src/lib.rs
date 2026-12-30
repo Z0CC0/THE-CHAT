@@ -13,8 +13,8 @@ mod json;
 use json::{Object, Value};
 
 struct M { id: i64, chat: i64, argomento: i64, da: i64, testo: String, data: i64, reazione: Option<String>, risponde: i64, fissato: bool }
-struct Mondo { coda: VecDeque<String>, messaggi: Vec<M>, prossimo: i64, svegliato: bool, api: i64, ordine: i64, archiviate: Vec<i64>, scaricati: Vec<i64>, letti: Vec<(i64, i64)>, guasti: i64 }
-static MONDO: Mutex<Mondo> = Mutex::new(Mondo { coda: VecDeque::new(), messaggi: Vec::new(), prossimo: 100 << 20, svegliato: false, api: 0, ordine: 1000, archiviate: Vec::new(), scaricati: Vec::new(), letti: Vec::new(), guasti: 0 });
+struct Mondo { coda: VecDeque<String>, messaggi: Vec<M>, prossimo: i64, svegliato: bool, api: i64, ordine: i64, archiviate: Vec<i64>, scaricati: Vec<i64>, letti: Vec<(i64, i64)>, guasti: i64, voti: Vec<(i64, Vec<i64>)> }
+static MONDO: Mutex<Mondo> = Mutex::new(Mondo { coda: VecDeque::new(), messaggi: Vec::new(), prossimo: 100 << 20, svegliato: false, api: 0, ordine: 1000, archiviate: Vec::new(), scaricati: Vec::new(), letti: Vec::new(), guasti: 0, voti: Vec::new() });
 static SVEGLIA: Condvar = Condvar::new();
 const IO: i64 = 1;
 const PERSONE: [(i64, &str, &str); 5] = [(1, "Io", ""), (5, "Sara", "Esempio"), (6, "Paolo", "Finto"), (7, "Marta", "Prova"), (8, "Luca", "Archiviato")];
@@ -28,6 +28,12 @@ const CANALE: i64 = -1000000000044;
 /// Un gruppo in cui decide chi lo amministra.
 const CHIUSO: i64 = -1000000000045;
 const CHAT: [(i64, &str); 6] = [(GRUPPO, "Gruppo Prova"), (5, "Sara Esempio"), (6, "Paolo Finto"), (7, "Marta Prova"), (FORUM, "Gruppo Argomenti"), (8, "Luca Archiviato")];
+
+/// Con `THECHAT_FINTA_INGLESE` le chat inventate parlano inglese: per le schermate del README.
+const INGLESE: [(&str, &str); 27] = [("Quanto è alto il monte?", "How high is the mountain?"), ("Sì, si parte alle 9. Ci troviamo davanti alla stazione, poi facciamo colazione e prendiamo la strada del lago, che di domenica è più libera.", "Yes, we leave at 9. We meet outside the station, have breakfast and take the lake road: it is quieter on Sundays."),
+    ("Avete visto il programma di domani?", "Have you seen the plan for tomorrow?"), ("Io porto la macchina", "I'll bring the car"), ("Ho sistemato la bici", "I fixed the bike"), ("Domenica giro?", "Ride on Sunday?"), ("Ciao, hai finito?", "Hi, are you done?"),
+    ("Sì! Mi passi l'indirizzo?", "Yes! What's the address?"), ("Biglietti fatti", "Tickets booked"), ("Il lago", "The lake"), ("Li correggiamo domani", "We'll check them tomorrow"), ("Esercizi a pagina 40", "Exercises on page 40"), ("Benvenuti", "Welcome"), ("Ci sentiamo a gennaio", "Talk to you in January"),
+    ("Gruppo Prova", "Weekend"), ("Gruppo Argomenti", "Study group"), ("Generale", "General"), ("Compiti", "Homework"), ("Gite", "Trips"), ("Che giorno?", "Which day?"), ("Cosa porti?", "What will you bring?"), ("Sabato", "Saturday"), ("Domenica", "Sunday"), ("Lunedì", "Monday"), ("Pane", "Bread"), ("Vino", "Wine"), ("Dolce", "Cake")];
 
 fn o(t: &str) -> Object { Object::new().with("@type", t) }
 fn n(r: &Object, k: &str) -> i64 { r.get(k).and_then(Value::as_integer).unwrap_or(0) }
@@ -61,7 +67,12 @@ fn file(scaricati: &[i64], id: i64, nome: &str, byte: i64) -> Object {
 }
 
 impl Mondo {
-    fn di(&mut self, x: Object) { self.coda.push_back(json::compact(&x.into())); SVEGLIA.notify_all() }
+    fn di(&mut self, x: Object) {
+        let mut t = json::compact(&x.into());
+        if std::env::var_os("THECHAT_FINTA_INGLESE").is_some() { for (it, en) in INGLESE { t = t.replace(it, en) } }
+        self.coda.push_back(t);
+        SVEGLIA.notify_all()
+    }
     fn stato(&mut self, s: &str) { self.di(o("updateAuthorizationState").with("authorization_state", o(s).with("password_hint", "il solito"))) }
     fn contenuto(&self, m: &M) -> Object {
         let misure = |x: Object| x.with("width", 480i64).with("height", 270i64);
@@ -70,6 +81,21 @@ impl Mondo {
             // una foto che c'e' solo dopo averla chiesta
             "Il mare" => o("messagePhoto").with("caption", testo(&m.testo)).with("photo", o("photo").with("minithumbnail", mini()).with("sizes", vec![o("photoSize").with("width", 800i64).with("height", 500i64).with("photo", file(&self.scaricati, 15, "MARE", 310_000))])),
             "Il gatto" => o("messageAnimation").with("caption", testo("")).with("animation", misure(o("animation")).with("file_name", "gatto.mp4").with("thumbnail", ferma()).with("animation", file(&self.scaricati, 11, "GIF", 90_000))),
+            v if v.starts_with("sondaggio|") => {
+                // sondaggio|cosa ne dice Telegram|domanda|scelte
+                let p: Vec<&str> = v.split('|').collect();
+                let ha = |x: &str| p[1].contains(x);
+                let miei = self.voti.iter().find(|x| x.0 == m.id).map(|x| x.1.clone()).unwrap_or_default();
+                let conta = !miei.is_empty() || ha("chiuso");
+                // gli altri: due voti alla prima scelta, uno alla seconda
+                let voti: Vec<i64> = p[3].split(';').enumerate().map(|(i, _)| [2i64, 1].get(i).copied().unwrap_or(0) + miei.contains(&(i as i64)) as i64).collect();
+                let tutti = 3 + !miei.is_empty() as i64;
+                let genere = if ha("quiz") { o("pollTypeQuiz").with("correct_option_ids", if conta { vec![1i64] } else { vec![] }) } else { o("pollTypeRegular") };
+                o("messagePoll").with("can_add_option", false).with("poll", o("poll").with("id", m.id.to_string()).with("question", testo(p[2])).with("type", genere).with("total_voter_count", tutti)
+                    .with("allows_multiple_answers", ha("piu")).with("allows_revoting", !ha("quiz")).with("is_closed", ha("chiuso")).with("is_anonymous", !ha("palese")).with("option_order", if ha("mescolato") { vec![2i64, 0, 1] } else { vec![] })
+                    .with("vote_restriction_reason", if ha("chiuso") { o("pollVoteRestrictionReasonClosed").into() } else { Value::Null })
+                    .with("options", p[3].split(';').enumerate().map(|(i, t)| o("pollOption").with("id", i.to_string()).with("text", testo(t)).with("voter_count", if conta { voti[i] } else { 0 }).with("vote_percentage", if conta { voti[i] * 100 / tutti } else { 0 }).with("is_chosen", miei.contains(&(i as i64)))).collect::<Vec<_>>()))
+            }
             "\u{1}fissa" => o("messagePinMessage").with("message_id", 0i64),
             "Il vocale" => o("messageVoiceNote").with("caption", testo("")).with("voice_note", o("voiceNote").with("duration", 3i64).with("voice", file(&self.scaricati, 16, "VOCE", 12_000))),
             // uno mandato: il file e' quello di chi l'ha mandato
@@ -97,7 +123,7 @@ impl Mondo {
     }
     /// Una chat che non sta in nessun elenco: Telegram la dice solo a chi la trova.
     fn fuori(&mut self, id: i64) -> Object {
-        let (titolo, genere) = match id { 21 => ("Vera Lontana", o("chatTypePrivate").with("user_id", id)), CANALE => ("Veramente Notizie", o("chatTypeSupergroup").with("supergroup_id", 44i64).with("is_channel", true)), CHIUSO => ("Pescatori Veri", o("chatTypeSupergroup").with("supergroup_id", 45i64).with("is_channel", false)), _ => ("Tino Rubrica", o("chatTypePrivate").with("user_id", id)) };
+        let (titolo, genere) = match id { 21 => ("Vera Lontana", o("chatTypePrivate").with("user_id", id)), 23 => ("Nora Numero", o("chatTypePrivate").with("user_id", id)), CANALE => ("Veramente Notizie", o("chatTypeSupergroup").with("supergroup_id", 44i64).with("is_channel", true)), CHIUSO => ("Pescatori Veri", o("chatTypeSupergroup").with("supergroup_id", 45i64).with("is_channel", false)), _ => ("Tino Rubrica", o("chatTypePrivate").with("user_id", id)) };
         if id < 0 && !self.messaggi.iter().any(|m| m.chat == id) { self.di(o("updateSupergroup").with("supergroup", o("supergroup").with("id", -1000000000000 - id).with("member_count", 900i64).with("status", o("chatMemberStatusLeft")))) }
         let c = o("chat").with("id", id).with("type", genere).with("title", titolo).with("positions", Vec::<Value>::new()).with("notification_settings", o("chatNotificationSettings").with("use_default_mute_for", true));
         if self.messaggi.iter().any(|m| m.chat == id) { return c }
@@ -139,6 +165,9 @@ impl Mondo {
         for (chat, da, t, fa) in [(7, 7, "Biglietti fatti", 90000), (7, 7, "Il lago", 89000), (6, 6, "Ho sistemato la bici", 7300), (6, 6, "Domenica giro?", 7200), (5, 1, "Ciao, hai finito?", 3700), (5, 5, "Sì! Mi passi l'indirizzo?", 3600),
             (GRUPPO, 5, "Avete visto il programma di domani?", 900), (GRUPPO, 6, "Sì, si parte alle 9. Ci troviamo davanti alla stazione, poi facciamo colazione e prendiamo la strada del lago, che di domenica è più libera.", 600), (GRUPPO, 1, "Io porto la macchina", 300)] {
             self.nuovo(chat, 0, da, t, d - fa, 0);
+        }
+        if std::env::var_os("THECHAT_FINTA_SONDAGGI").is_some() {
+            for t in ["sondaggio|chiuso|Si va?|Sì;No", "sondaggio|quiz|Quanto è alto il monte?|2000 m;2600 m;3100 m", "sondaggio|palese piu|Cosa porti?|Pane;Vino;Dolce", "sondaggio|mescolato|Che giorno?|Sabato;Domenica;Lunedì"] { self.nuovo(7, 0, 7, t, d - 1000, 0); }
         }
         self.nuovo(8, 0, 8, "Ci sentiamo a gennaio", d - 900_000, 0);
         for (argomento, da, t, fa) in [(1, 5, "Benvenuti", 95000), (3, 7, "Il gatto", 94000), (3, 7, "Il tramonto", 93500), (3, 5, "Il programma della gita", 93000), (3, 6, "Il backup", 92800), (2, 6, "Esercizi a pagina 40", 92000), (2, 5, "Li correggiamo domani", 91500)] {
@@ -241,12 +270,14 @@ impl Mondo {
             "searchPublicChats" => {
                 let q = r.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
                 if q.chars().count() < 4 { return Ok(o("chats").with("chat_ids", Vec::<Value>::new())) }
-                let v: Vec<i64> = [(21i64, "vera lontana veralontana"), (CANALE, "veramente notizie veranotizie"), (CHIUSO, "pescatori pescatoriveri")].into_iter().filter(|x| x.1.split(' ').any(|p| p.starts_with(&q))).map(|x| x.0).collect();
-                for id in &v { self.fuori(*id); }
+                let v: Vec<i64> = [(21i64, "vera lontana veralontana"), (CANALE, "veramente notizie veranotizie"), (CHIUSO, "pescatori pescatoriveri"), (24, "vera eliminata")].into_iter().filter(|x| x.1.split(' ').any(|p| p.starts_with(&q))).map(|x| x.0).collect();
+                for id in &v { if *id != 24 { self.fuori(*id); } }
                 Ok(o("chats").with("chat_ids", v))
             }
-            "getUser" => RUBRICA.iter().chain(&[(21, "Vera", "Lontana", "veralontana")]).find(|p| p.0 == n(r, "user_id")).map(|p| o("user").with("id", p.0).with("first_name", p.1).with("last_name", p.2).with("phone_number", if p.3.is_empty() { "390000000020" } else { "" })
+            "getUser" => RUBRICA.iter().chain(&[(21, "Vera", "Lontana", "veralontana"), (23, "Nora", "Numero", ""), (24, "", "", "")]).find(|p| p.0 == n(r, "user_id")).map(|p| o("user").with("id", p.0).with("first_name", p.1).with("last_name", p.2).with("phone_number", if p.3.is_empty() { format!("3900000000{}", p.0) } else { String::new() }).with("type", o(if p.0 == 24 { "userTypeDeleted" } else { "userTypeRegular" }))
                 .with("usernames", if p.3.is_empty() { Value::Null } else { o("usernames").with("active_usernames", vec![p.3]).into() })).ok_or((404, "Not Found")),
+            "searchUserByPhoneNumber" => if r.get("phone_number").and_then(Value::as_str) == Some("+390000000023") { Ok(o("user").with("id", 23i64)) } else { Err((404, "Not Found")) },
+            "searchPublicChat" => match r.get("username").and_then(Value::as_str) { Some("saraesempio") => Ok(o("chat").with("id", 5i64)), Some("veralontana") => { self.fuori(21); Ok(o("chat").with("id", 21i64)) } _ => Err((400, "USERNAME_NOT_OCCUPIED")) },
             "getSupergroup" => Ok(o("supergroup").with("id", 44i64).with("usernames", o("usernames").with("active_usernames", vec!["veranotizie"]))),
             "createPrivateChat" => { let id = n(r, "user_id"); Ok(if id > 8 { self.fuori(id) } else { o("chat").with("id", id) }) }
             "getChat" if [CANALE, CHIUSO].contains(&chat) => Ok(self.fuori(chat)),
@@ -265,11 +296,28 @@ impl Mondo {
             }
             "getMessage" => trovato.map(|i| self.forma(&self.messaggi[i])).ok_or((404, "Not Found")),
             "getMessageProperties" => Ok(o("messageProperties").with("can_be_forwarded", true).with("can_be_pinned", chat != GRUPPO).with("can_be_deleted_for_all_users", trovato.is_some_and(|i| self.messaggi[i].da == IO)).with("can_be_deleted_only_for_self", true)),
+            "setPollAnswer" => {
+                let i = trovato.filter(|i| self.messaggi[*i].testo.starts_with("sondaggio|")).ok_or((400, "Message not found"))?;
+                if self.messaggi[i].testo.contains("Da anonimo?") { return Err((400, "ANONYMOUS_REACTIONS_DISABLED")) }
+                let v: Vec<i64> = r.get("option_ids").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_integer).collect();
+                self.voti.retain(|x| x.0 != mid);
+                if !v.is_empty() { self.voti.push((mid, v)) }
+                let c = self.contenuto(&self.messaggi[i]);
+                self.di(o("updatePoll").with("poll", c.get("poll").cloned().unwrap_or(Value::Null))); ok()
+            }
             "getChat" => Ok(o("chat").with("id", chat).with("notification_settings", o("chatNotificationSettings").with("use_default_mute_for", true).with("sound_id", "77"))),
             "sendMessage" => {
                 let t = dentro(r, &["input_message_content", "text", "text"]).or(dentro(r, &["input_message_content", "caption", "text"])).and_then(Value::as_str).unwrap_or("").to_string();
                 let t = match dentro(r, &["input_message_content", "voice_note", "voice_note", "path"]).and_then(Value::as_str) { Some(p) => format!("vocale|{}|{p}", dentro(r, &["input_message_content", "voice_note", "duration"]).and_then(Value::as_integer).unwrap_or(0)), None => t };
                 let t = match dentro(r, &["input_message_content", "sticker", "sticker", "id"]).and_then(Value::as_integer) { Some(i) => format!("sticker|{i}"), None => t };
+                let t = match dentro(r, &["input_message_content", "question", "text"]).and_then(Value::as_str) {
+                    Some(d) => {
+                        let ha = |k: &str| matches!(dentro(r, &["input_message_content", k]), Some(Value::Bool(true)));
+                        let scelte: Vec<&str> = dentro(r, &["input_message_content", "options"]).and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(|x| dentro(x.as_object()?, &["text", "text"])?.as_str()).collect();
+                        format!("sondaggio|{}{}|{d}|{}", if ha("allows_multiple_answers") { "piu" } else { "" }, if ha("is_anonymous") { "" } else { "palese" }, scelte.join(";"))
+                    }
+                    None => t,
+                };
                 let argomento = dentro(r, &["topic_id", "forum_topic_id"]).and_then(Value::as_integer).unwrap_or(if chat == FORUM { 1 } else { 0 });
                 let id = self.nuovo(chat, argomento, IO, &t, adesso(), dentro(r, &["reply_to", "message_id"]).and_then(Value::as_integer).unwrap_or(0));
                 let m = self.forma(self.messaggi.last().unwrap());

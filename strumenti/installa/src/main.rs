@@ -9,6 +9,10 @@ use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERI
 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDOK, MB_ICONERROR, MB_ICONINFORMATION, MB_OKCANCEL, MESSAGEBOX_STYLE};
 use windows_core::{Interface, GUID, HSTRING};
 
+#[path = "../../../src/lingua.rs"]
+#[allow(dead_code)]
+mod lingua;
+
 static PACCO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pacco.bin"));
 
 fn scrivi(dove: &Path) -> io::Result<()> {
@@ -48,11 +52,13 @@ fn dice(testo: &str, come: MESSAGEBOX_STYLE) -> bool {
 fn installa() -> Result<(), String> {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     let dove = cartella(&FOLDERID_LocalAppData).map_err(|e| e.message())?.join("Programs").join("THE CHAT");
-    if !dice(&format!("Installo THE CHAT {} in\n{}\n\ncon un collegamento sul desktop e uno nel menu Start.", env!("CARGO_PKG_VERSION"), dove.display()), MB_OKCANCEL | MB_ICONINFORMATION) { return Ok(()) }
-    scrivi(&dove).map_err(|e| format!("Non riesco a scrivere i file: {e}\n\nSe THE CHAT è aperta, chiudila e riprova."))?;
+    // sopra un'app che c'e' gia' si parla la sua lingua: senza una scelta e' di quando c'era solo l'italiano
+    if let Ok(i) = std::fs::read_to_string(dove.join("data").join("settings.json")) { lingua::scegli((!i.contains(r#""lingua": "en""#)) as usize); }
+    if !dice(&trf!("Installo THE CHAT {} in\n{}\n\ncon un collegamento sul desktop e uno nel menu Start.", env!("CARGO_PKG_VERSION"), dove.display()), MB_OKCANCEL | MB_ICONINFORMATION) { return Ok(()) }
+    scrivi(&dove).map_err(|e| trf!("Non riesco a scrivere i file: {}\n\nSe THE CHAT è aperta, chiudila e riprova.", e))?;
     let exe = dove.join("THE CHAT.exe");
-    for q in [FOLDERID_Desktop, FOLDERID_Programs] { cartella(&q).and_then(|c| collega(&exe, c)).map_err(|e| format!("I file ci sono, ma non riesco a creare il collegamento: {}", e.message()))? }
-    std::process::Command::new(&exe).current_dir(&dove).spawn().map(drop).map_err(|e| format!("Installata, ma non si apre: {e}"))
+    for q in [FOLDERID_Desktop, FOLDERID_Programs] { cartella(&q).and_then(|c| collega(&exe, c)).map_err(|e| trf!("I file ci sono, ma non riesco a creare il collegamento: {}", e.message()))? }
+    std::process::Command::new(&exe).current_dir(&dove).spawn().map(drop).map_err(|e| trf!("Installata, ma non si apre: {}", e))
 }
 
 fn main() {

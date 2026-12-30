@@ -32,6 +32,7 @@ create table if not exists messaggio(chat integer not null, id integer not null,
 create unique index if not exists messaggio_wid on messaggio(wid, chat);
 create index if not exists messaggio_scade on messaggio(scade) where scade > 0;
 create table if not exists reazione(chat integer not null, wid text not null, autore integer not null, emoji text not null, primary key(chat, wid, autore)) without rowid;
+create table if not exists voto(chat integer not null, wid text not null, autore integer not null, scelte text not null, quando integer not null, primary key(chat, wid, autore)) without rowid;
 create table if not exists file(id integer primary key, chat integer not null, wid text not null, genere text not null, nome text not null, mime text not null, byte integer not null, largo integer not null,
  alto integer not null, percorso text not null, via text not null, chiave blob, sha blob, sha_cifrato blob);
 create table if not exists scelta(nome text primary key, valore text not null) without rowid;` + tavolaSticker
@@ -262,11 +263,13 @@ func (p *Ponte) unisci(da, a int64) {
 	delete(p.jid, da)
 	p.fai("update messaggio set autore=? where autore=?", a, da)
 	p.fai("update or ignore reazione set autore=? where autore=?", a, da)
+	p.fai("update or ignore voto set autore=? where autore=?", a, da)
+	p.fai("delete from voto where autore=?", da)
 	v := p.chat[da]
 	if v == nil {
 		return
 	}
-	for _, t := range []string{"messaggio", "reazione"} {
+	for _, t := range []string{"messaggio", "reazione", "voto"} {
 		p.fai("update or ignore "+t+" set chat=? where chat=?", a, da)
 		p.fai("delete from "+t+" where chat=?", da)
 	}
@@ -356,6 +359,7 @@ func (p *Ponte) togliMsg(m *Msg) {
 		p.fai("delete from file where id=?", m.File)
 	}
 	p.fai("delete from reazione where chat=? and wid=?", m.Chat, m.WID)
+	p.fai("delete from voto where chat=? and wid=?", m.Chat, m.WID)
 	p.fai("delete from messaggio where chat=? and id=?", m.Chat, m.ID)
 }
 

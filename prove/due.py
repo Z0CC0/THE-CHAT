@@ -8,6 +8,7 @@ T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-due-"))
 PORTA, EXE = "8813", R / "target/release"
 AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"),
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_WAFINTA_QR": "1.5", "THECHAT_AVVISI": str(T / "avvisi.jsonl")}
+(T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
 male = []
 
 def ok(cosa, vero, visto=""):

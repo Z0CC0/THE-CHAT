@@ -5,6 +5,7 @@ pub mod avviso;
 pub mod canale;
 pub mod cli;
 pub mod json;
+pub mod lingua;
 pub mod motore;
 pub mod ora;
 pub mod risposte;

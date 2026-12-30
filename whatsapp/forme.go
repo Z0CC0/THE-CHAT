@@ -8,8 +8,19 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+// parole: i nomi da mostrare dove WhatsApp non ne da', nella lingua scelta. Li manda il motore.
+var parole atomic.Pointer[O]
+
+func parola(k string) string {
+	if o := parole.Load(); o != nil && txt(*o, k) != "" {
+		return txt(*o, k)
+	}
+	return k
+}
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 
@@ -140,7 +151,7 @@ func (p *Ponte) nome(id int64) string {
 		if numero(j) {
 			n = "+" + j.User
 		} else {
-			n = "numero nascosto"
+			n = parola("numero nascosto")
 		}
 	}
 	p.nomi[id] = n
@@ -228,7 +239,7 @@ func (p *Ponte) contenuto(m *Msg) O {
 	case "contatto":
 		return O{"@type": "messageContact"}
 	case "sondaggio":
-		return O{"@type": "messagePoll", "poll": O{"question": did}}
+		return p.formaSondaggio(m)
 	case "scaduto":
 		return O{"@type": "messageSoloDalTelefono"}
 	}

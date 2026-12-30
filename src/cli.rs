@@ -6,6 +6,7 @@ use crate::canale::{self, Muto};
 use crate::comandi::{self as C, fmt, jv, listing, Command, CommandError};
 use crate::dati;
 use crate::json::{self, Object, Value};
+use crate::lingua::{self, tr};
 use crate::risposte::{asked_among, cut, e8, project, stato_a_righe, LIMIT};
 
 const VERBS: [&str; 7] = ["commands", "describe", "exec", "run", "inspect", "status", "events"];
@@ -279,9 +280,9 @@ fn verb_commands(r: &Request, io: &mut Io) {
         return;
     }
     for c in &C::REGISTRY {
-        io.out(&format!("{}{}  {}", if c.irreversible { "!" } else { "" }, c.id, c.summary));
+        io.out(&format!("{}{}  {}", if c.irreversible { "!" } else { "" }, c.id, tr(c.summary)));
     }
-    let names: Vec<&str> = C::NOT_COMMANDS.iter().map(|(name, _)| *name).collect();
+    let names: Vec<&str> = C::NOT_COMMANDS.iter().map(|(name, _)| tr(name)).collect();
     io.out(&format!("Not commands (a person is needed): {}", names.join(", ")));
 }
 
@@ -291,17 +292,17 @@ fn verb_describe(r: &Request, io: &mut Io) {
         io.out(&jv(&c.describe().into()));
         return;
     }
-    let mut lines = vec![format!("{}: {}", c.id, c.summary)];
+    let mut lines = vec![format!("{}: {}", c.id, tr(c.summary))];
     if c.irreversible {
         lines.push("cannot be undone".to_string());
     }
     for p in c.params {
         let kind = p.values.map_or(p.kind.to_string(), |values| values.join(", "));
-        let help = p.help.map_or(String::new(), |help| format!("  {help}"));
+        let help = p.help.map_or(String::new(), |help| format!("  {}", tr(help)));
         lines.push(format!("  {}{}  {kind}{help}", p.name, if p.required { "*" } else { "" }));
     }
     if let Some(notes) = c.notes {
-        lines.extend(notes.split('\n').map(str::to_string));
+        lines.extend(tr(notes).split('\n').map(str::to_string));
     }
     lines.push(format!("example: {}", example(c)));
     for line in lines {
@@ -440,6 +441,7 @@ fn run(argv: &[String], io: &mut Io) -> Result<(), CommandError> {
 
 /// One launch: the arguments after the name of the program. Returns the exit code.
 pub fn main(argv: &[String], io: &mut Io) -> i32 {
+    lingua::scegli(dati::leggi_impostazioni(&dati::cartella(None)).0.lingua);
     let wants_json = argv.iter().any(|a| a == "--json");
     let Err(e) = run(argv, io) else {
         return 0;

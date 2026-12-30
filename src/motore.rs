@@ -21,11 +21,13 @@ use crate::comandi::{self as C, CommandError, Context};
 use crate::dati;
 use crate::emoji;
 use crate::json::{self, Object, Value};
+use crate::lingua::{self, tr, traduci};
 use crate::ora;
 use crate::risposte as A;
 use crate::segreti;
 use crate::td::{chiedi, tipo, Td};
 use crate::vocale;
+use crate::trf;
 use crate::telegram::{servizio_di, Accesso, Messaggio, Modello, NOMI, TELEGRAM, WHATSAPP};
 
 const VIE: &str = "POST /commands, POST /inspect, GET /status";
@@ -135,7 +137,7 @@ impl Motore {
             "authorizationStateWaitTdlibParameters" => {
                 let c = self.cartella.join("whatsapp");
                 let guasto = match segreti::leggi(&self.segreti_whatsapp()) {
-                    Ok(Some(s)) => td.domanda(chiedi("setTdlibParameters").with("database_directory", c.display().to_string()).with("files_directory", c.join("file").display().to_string())
+                    Ok(Some(s)) => td.domanda(chiedi("setTdlibParameters").with("database_directory", c.display().to_string()).with("files_directory", c.join("file").display().to_string()).with("parole", Motore::parole())
                         .with("database_encryption_key", s.get("chiave").cloned().unwrap_or(Value::Null)), Duration::from_secs(60)).err().map(|e| e.testo),
                     Ok(None) => return,
                     Err(e) => Some(e.to_string()),
@@ -207,12 +209,12 @@ impl Motore {
             match prendi(&self.modello).servizi[WHATSAPP].accesso.clone() {
                 Accesso::Qr => break,
                 Accesso::Pronto => return Ok(()),
-                Accesso::Altro(x) => return Err(x),
+                Accesso::Altro(x) => return Err(traduci(&x)),
                 _ => {}
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        let td = prendi(&self.td[WHATSAPP]).clone().ok_or("il collegamento a WhatsApp non è partito: riprova")?;
+        let td = prendi(&self.td[WHATSAPP]).clone().ok_or(tr("il collegamento a WhatsApp non è partito: riprova"))?;
         td.domanda(chiedi("requestQrCodeAuthentication"), Duration::from_secs(30)).map(|_| ()).map_err(|e| format!("WhatsApp: {}", e.testo))
     }
 
@@ -356,12 +358,40 @@ impl Motore {
         let preso = |k: &str| s.get(k).cloned().unwrap_or(Value::Null);
         let r = chiedi("setTdlibParameters").with("use_test_dc", false).with("database_directory", c.display().to_string()).with("files_directory", c.join("file").display().to_string())
             .with("database_encryption_key", preso("chiave")).with("use_file_database", true).with("use_chat_info_database", true).with("use_message_database", true).with("use_secret_chats", false)
-            .with("api_id", preso("api_id")).with("api_hash", preso("api_hash")).with("system_language_code", "it").with("device_model", "PC").with("system_version", "Windows 11").with("application_version", A::VERSION);
+            .with("api_id", preso("api_id")).with("api_hash", preso("api_hash")).with("system_language_code", if lingua::italiano() { "it" } else { "en" }).with("device_model", "PC").with("system_version", "Windows 11").with("application_version", A::VERSION);
         td.domanda(r, Duration::from_secs(20)).map(|_| ()).map_err(|e| e.testo)
+    }
+
+    /// I nomi che il ponte di WhatsApp mette dove WhatsApp non ne da'.
+    fn parole() -> Object { ["Gruppo", "numero nascosto", "Invito al gruppo"].into_iter().fold(Object::new(), |o, p| o.with(p, tr(p))) }
+
+    /// Cambiata la lingua: si richiede cio' che il modello tiene gia' scritto, gli avvisi di servizio in fondo alle chat.
+    fn altra_lingua(self: &Arc<Self>) {
+        if let Some(td) = prendi(&self.td[WHATSAPP]).as_ref() { td.manda(chiedi("setOption").with("name", "parole").with("value", Motore::parole())) }
+        let da_rifare: Vec<(i64, i64)> = {
+            let mut m = prendi(&self.modello);
+            m.fissati_giro += 1;
+            m.fissati.clear();
+            let divise: Vec<i64> = m.argomenti.keys().copied().collect();
+            m.vecchi.extend(divise);
+            m.chat.values().filter_map(|c| c.ultimo.as_ref()).filter(|u| u.tipo == "servizio").map(|u| (u.chat, u.id)).collect()
+        };
+        let io = self.clone();
+        std::thread::spawn(move || {
+            for (chat, id) in da_rifare {
+                let Some(o) = io.di(chat).and_then(|td| td.domanda(chiedi("getMessage").with("chat_id", chat).with("message_id", id), Duration::from_secs(10)).ok()) else { continue };
+                let mut m = prendi(&io.modello);
+                let nuovo = m.messaggio(&o);
+                // se intanto ne e' arrivato un altro, quello e' gia' nella lingua giusta
+                if let Some(u) = m.chat.get_mut(&chat).and_then(|c| c.ultimo.as_mut()).filter(|u| u.id == id) { *u = nuovo; m.revisione += 1 }
+            }
+            io.suona();
+        });
     }
 
     fn contesto(&self, corpo: &Object) -> (Context, Vec<String>) {
         let (impostazioni, bloccate) = dati::leggi_impostazioni(&self.cartella);
+        lingua::scegli(impostazioni.lingua);
         let ctx = Context {
             modello: prendi(&self.modello).clone(), impostazioni, impostazioni_bloccate: bloccate, td: [WHATSAPP, TELEGRAM].map(|q| prendi(&self.td[q]).clone()), finestra: vero(corpo, "finestra"),
             cwd: PathBuf::from(testo(corpo, "cwd")), last: corpo.get("last").and_then(Value::as_str).map(str::to_string), adesso: ora::adesso(),
@@ -396,6 +426,7 @@ impl Motore {
                 { let mut m = prendi(&self.modello); m.cercate.extend(&ctx.modello.cercate); let nuovi: Vec<i64> = ctx.modello.richiesti.difference(&prima_richiesti).copied().collect(); m.richiesti.extend(nuovi); }
                 if x.0.iter().any(|r| r.0 == "file.svuota") { prendi(&self.chiesti).clear() }
                 if prima.vale("tieni_file") && !ctx.impostazioni.vale("tieni_file") { self.pulisci(prendi(&self.guardata).0.0) }
+                if lingua::scegli(ctx.impostazioni.lingua) { self.altra_lingua() }
                 prendi(&self.modello).revisione += 1;
                 self.campana.notify_all();
             }
@@ -432,8 +463,8 @@ impl Motore {
         let passo = || -> Result<(), String> {
             if testo(corpo, "passo") == "qr" { return self.chiedi_qr() }
             if whatsapp {
-                if testo(corpo, "passo") != "esci" { return Err("passo sconosciuto".into()) }
-                let td = prendi(&self.td[WHATSAPP]).clone().ok_or("WhatsApp non è collegato")?;
+                if testo(corpo, "passo") != "esci" { return Err(tr("passo sconosciuto").into()) }
+                let td = prendi(&self.td[WHATSAPP]).clone().ok_or(tr("WhatsApp non è collegato"))?;
                 return td.domanda(chiedi("logOut"), Duration::from_secs(30)).map(|_| ()).map_err(|e| format!("WhatsApp: {}", e.testo));
             }
             if testo(corpo, "passo") == "api" {
@@ -450,20 +481,20 @@ impl Motore {
                     Some(td) => { td.manda(chiedi("close")); Ok(()) }
                 };
             }
-            let td = prendi(&self.td[TELEGRAM]).clone().ok_or("prima servono api_id e api_hash")?;
+            let td = prendi(&self.td[TELEGRAM]).clone().ok_or(tr("prima servono api_id e api_hash"))?;
             let r = match testo(corpo, "passo") {
                 "telefono" => chiedi("setAuthenticationPhoneNumber").with("phone_number", v),
                 "codice" => chiedi("checkAuthenticationCode").with("code", v),
                 "password" => chiedi("checkAuthenticationPassword").with("password", testo(corpo, "valore")),
                 "esci" => chiedi("logOut"),
-                _ => return Err("passo sconosciuto".into()),
+                _ => return Err(tr("passo sconosciuto").into()),
             };
             td.domanda(r, Duration::from_secs(30)).map(|_| ()).map_err(|e| match e.testo.as_str() {
-                "PHONE_NUMBER_INVALID" => "il numero non è valido: scrivilo col prefisso, per esempio +39…".into(),
-                "PHONE_CODE_INVALID" => "il codice non è giusto".into(),
-                "PHONE_CODE_EXPIRED" => "il codice è scaduto: ricomincia dal numero".into(),
-                "PASSWORD_HASH_INVALID" => "la password non è giusta".into(),
-                "API_ID_INVALID" | "API_ID_PUBLISHED_FLOOD" => "Telegram non accetta api_id e api_hash: ricontrollali su my.telegram.org".into(),
+                "PHONE_NUMBER_INVALID" => tr("il numero non è valido: scrivilo col prefisso, per esempio +39…").into(),
+                "PHONE_CODE_INVALID" => tr("il codice non è giusto").into(),
+                "PHONE_CODE_EXPIRED" => tr("il codice è scaduto: ricomincia dal numero").into(),
+                "PASSWORD_HASH_INVALID" => tr("la password non è giusta").into(),
+                "API_ID_INVALID" | "API_ID_PUBLISHED_FLOOD" => tr("Telegram non accetta api_id e api_hash: ricontrollali su my.telegram.org").into(),
                 altro => format!("Telegram: {altro}"),
             })
         };
@@ -504,13 +535,14 @@ impl Motore {
             let fissati: Vec<Object> = m.fissati.get(&(c.id, quale)).into_iter().flatten().map(|x| Object::new().with("id", x.id).with("testo", x.in_breve())).collect();
             let o = C::forma_chat(&ctx, c).with("fissati", fissati);
             let o = match a { Some(a) => o.with("nome", &a.nome).with("bozza", &a.bozza).with("non_letti", a.non_letti), None => o };
-            o.with("chat", c.id).with("unisciti", m.da_unirsi(c)).with("argomento", quale).with("foto", c.foto.as_ref().and_then(|f| f.percorso.clone())).with("sotto", if a.is_some() { format!("in {}", c.titolo) } else { m.sotto(c, ctx.adesso) }).with("errore", guasto).with("perno", perno).with("cima", cima).with("fondo", fondo).with("messaggi", messaggi.iter().map(|x| {
+            o.with("chat", c.id).with("unisciti", m.da_unirsi(c)).with("sondaggi", m.sondaggi(c)).with("in_anonimo", m.in_anonimo(c)).with("argomento", quale).with("foto", c.foto.as_ref().and_then(|f| f.percorso.clone())).with("sotto", if a.is_some() { trf!("in {}", c.titolo) } else { m.sotto(c, ctx.adesso) }).with("errore", guasto).with("perno", perno).with("cima", cima).with("fondo", fondo).with("messaggi", messaggi.iter().map(|x| {
                 let gruppo = c.genere == crate::telegram::Genere::Gruppo && !x.mio;
                 C::forma_messaggio(x, ctx.adesso).with("mio", x.mio).with("solo_ora", ora::ora(x.data)).with("giorno", ora::giorno(x.data, ctx.adesso)).with("nome", if gruppo { x.autore.as_str() } else { "" })
                     .with("modificato", x.modificato).with("file_id", x.file.as_ref().map(|f| f.id)).with("percorso", x.file.as_ref().and_then(|f| f.percorso.clone()))
                     .with("miniatura", x.file.as_ref().and_then(|f| f.miniatura.as_ref()?.1.clone())).with("byte", x.file.as_ref().map(|f| f.byte)).with("percento", x.file.as_ref().and_then(|f| f.percento))
                     .with("secondi", x.file.as_ref().map(|f| f.secondi)).with("largo", x.file.as_ref().map(|f| f.largo)).with("alto", x.file.as_ref().map(|f| f.alto))
-                    .with("guasto", x.file.as_ref().map(|f| f.guasto.as_str()).filter(|g| !g.is_empty())).with("guasto_giro", x.file.as_ref().map(|f| f.guasto_giro))
+                    .with("guasto", x.file.as_ref().map(|f| traduci(&f.guasto)).filter(|g| !g.is_empty())).with("guasto_giro", x.file.as_ref().map(|f| f.guasto_giro))
+                    .with("voto", x.sondaggio.as_ref().map(|s| C::forma_sondaggio(s)))
                     .with("mini", x.file.as_ref().map(|f| f.mini.as_str()).filter(|m| !m.is_empty()))
             }).collect::<Vec<_>>())
         });
@@ -518,7 +550,7 @@ impl Motore {
             let s = &m.servizi[q];
             // spento: di Telegram mancano le credenziali; WhatsApp non e' mai stato collegato
             let nome = if q == TELEGRAM && s.accesso == Accesso::Spento && ctx.td[q].is_none() { Accesso::Parametri.nome() } else if q == WHATSAPP && matches!(s.accesso, Accesso::Spento | Accesso::Chiuso) && ctx.td[q].is_none() { Accesso::Qr.nome() } else { s.accesso.nome() };
-            Object::new().with("nome", NOMI[q]).with("accesso", nome).with("pronto", s.accesso == Accesso::Pronto).with("rete", s.collegato).with("suggerimento", &s.suggerimento).with("codice", &s.codice)
+            Object::new().with("nome", NOMI[q]).with("accesso", nome).with("pronto", s.accesso == Accesso::Pronto).with("rete", s.collegato).with("suggerimento", if q == WHATSAPP { traduci(&s.suggerimento) } else { s.suggerimento.clone() }).with("codice", &s.codice)
         }).collect();
         Object::new().with("revisione", m.revisione as i64).with("servizi", servizi).with("chat", elenco).with("argomenti", argomenti).with("aperta", aperta).with("manca", (numero("chat") != 0 && !m.chat.contains_key(&numero("chat"))).then(|| numero("chat"))).with("settings", ctx.impostazioni.oggetto())
     }
@@ -706,6 +738,14 @@ impl Motore {
                 (500, errore(&CommandError::new("thechat engine: a fault of the program".into())).with("fault", cosa))
             }
         };
+        // la chat da aprire si da' una volta sola: se la finestra che aspettava si e' chiusa, resta per la prossima
+        if via == "/attendi" && andato(&c) {
+            if let Some(chat) = o.get("apri").and_then(Value::as_integer) {
+                prendi(&self.da_aprire).get_or_insert((chat, o.get("apri_argomento").and_then(Value::as_integer).unwrap_or(0)));
+                self.campana.notify_all();
+            }
+            return Ok(())
+        }
         let b = json::compact(&o.into()) + "\n";
         let mut c = c;
         c.write_all(format!("HTTP/1.1 {stato} -\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).as_bytes())?;
@@ -718,12 +758,22 @@ impl Motore {
     }
 }
 
+/// Se chi ha fatto la domanda ha chiuso la connessione.
+fn andato(c: &TcpStream) -> bool {
+    if c.set_nonblocking(true).is_err() { return true }
+    let via = match c.peek(&mut [0]) { Ok(n) => n == 0, Err(e) => e.kind() != std::io::ErrorKind::WouldBlock };
+    via || c.set_nonblocking(false).is_err()
+}
+
 /// `thechat-engine`: in primo piano, finche' non lo si ferma. Una riga quando e' pronto, e nient'altro.
 pub fn main(argomenti: &[String]) -> i32 {
     if !argomenti.is_empty() { eprintln!("thechat-engine: it takes no arguments; the port is in THECHAT_PORT, the data folder in THECHAT_DATA"); return 1 }
     let porta = match canale::porta() { Ok(p) => p, Err(v) => { eprintln!("thechat-engine: THECHAT_PORT: given {}, accepted: a port from 1 to 65535", C::jv(&v.into())); return 1 } };
     let Ok(ascolta) = TcpListener::bind(("127.0.0.1", porta)) else { eprintln!("thechat-engine: port {porta} is taken: an engine is already on, or choose another port with THECHAT_PORT"); return 1 };
-    let m = Motore::nuovo(dati::cartella(None));
+    let cartella = dati::cartella(None);
+    dati::ferma_lingua(&cartella);
+    lingua::scegli(dati::leggi_impostazioni(&cartella).0.lingua);
+    let m = Motore::nuovo(cartella);
     for e in [m.accendi_telegram(), m.accendi_whatsapp()].into_iter().filter_map(Result::err) { eprintln!("thechat-engine: {e}") }
     println!("thechat engine on 127.0.0.1:{porta}");
     let _ = std::io::stdout().flush();

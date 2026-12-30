@@ -14,7 +14,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedPixelBuffer, SharedString, Ve
 use the_chat::canale::{self, Muto};
 use the_chat::comandi::id_chat;
 use the_chat::json::{Object, Value};
-use the_chat::{emoji, link, vocale};
+use the_chat::lingua::{self, tr};
+use the_chat::{emoji, link, trf, vocale};
 use the_chat::telegram::{servizio_di, NOMI, TELEGRAM, WHATSAPP};
 
 slint::include_modules!();
@@ -74,6 +75,9 @@ struct Finestra {
     trovati: Vec<Object>,
     trovate: Vec<VoceTrovata>,
     cerca_giro: u64,
+    /// Il sondaggio che si sta creando: la domanda e le scelte.
+    nuovo: (String, Vec<String>),
+    nuove_scelte: std::rc::Rc<VecModel<SharedString>>,
     messaggi: Vec<Messaggio>,
     /// Le righe che la finestra mostra: si toccano una per una, cosi' un messaggio che arriva non toglie il testo scelto.
     righe: Rc<VecModel<Messaggio>>,
@@ -110,6 +114,10 @@ struct Finestra {
     visore: i64,
     /// Il video che suona nel visore.
     video: Option<mpsc::Sender<filmato::Ordine>>,
+    /// Le scelte prese in un sondaggio che ne accetta piu' d'una, prima di «Vota»: il messaggio, e quali (da 0).
+    scheda: Option<(i64, Vec<usize>)>,
+    /// Un voto e' partito: finche' non torna, un altro clic non ne manda un secondo.
+    votando: bool,
 }
 
 /// Cio' che il filo che ascolta il motore deve chiedere.
@@ -117,6 +125,10 @@ struct Finestra {
 struct Giro { chat: i64, argomento: i64, gruppo: i64, quanti: usize, /* il messaggio attorno a cui si legge; 0: gli ultimi */ perno: i64, attiva: bool, subito: bool }
 
 /// Cio' che fa muovere quel filo: la persona, o il motore.
+/// Chi fa partire la ricerca: ogni lettera, Invio, o la scelta di dove cercare (0 la rubrica, 1 Telegram).
+#[derive(Clone, Copy)]
+enum Cerca { Scritto, Invio, In(i32) }
+
 enum Sveglia { Giro(Giro), Cambiato { apri: i64, argomento: i64, nuovo: bool } }
 
 /// La finestra si sta chiudendo: un motore che si spegne non va riacceso.
@@ -147,9 +159,12 @@ fn leggi_id(id: &str) -> (i64, i64) {
     (c.parse().unwrap_or(0), a.parse().unwrap_or(0))
 }
 
+/// Quali scelte di un sondaggio sono mie, da 0.
+fn mie(voto: &Object) -> Vec<usize> { lista(voto, "scelte").iter().enumerate().filter(|(_, s)| b(s, "mia")).map(|(i, _)| i).collect() }
+
 fn quanto_pesa(byte: i64) -> String {
     let (n, u) = match byte { ..1024 => return format!("{byte} B"), ..1_048_576 => (byte as f64 / 1024.0, "KB"), ..1_073_741_824 => (byte as f64 / 1_048_576.0, "MB"), _ => (byte as f64 / 1_073_741_824.0, "GB") };
-    if n < 10.0 { format!("{n:.1} {u}").replace('.', ",") } else { format!("{n:.0} {u}") }
+    if n < 10.0 { format!("{n:.1} {u}").replace('.', if lingua::italiano() { "," } else { "." }) } else { format!("{n:.0} {u}") }
 }
 
 fn iniziali(nome: &str) -> SharedString {
@@ -258,15 +273,15 @@ impl Finestra {
         }
         let (passo, detto) = match accesso {
             "serve il codice QR" if codice.is_empty() => ("qr", if suggerimento.is_empty() {
-                "THE CHAT diventa un dispositivo collegato al tuo WhatsApp, come WhatsApp Web. WhatsApp vieta le app non ufficiali, e può bloccare il numero.".to_string()
+                tr("THE CHAT diventa un dispositivo collegato al tuo WhatsApp, come WhatsApp Web. WhatsApp vieta le app non ufficiali, e può bloccare il numero.").to_string()
             } else { format!("{}{}.", suggerimento[..1].to_uppercase(), &suggerimento[1..]) }),
-            "serve il codice QR" => ("qr", "Sul telefono: WhatsApp › Impostazioni › Dispositivi collegati › Collega un dispositivo, poi inquadra questo codice.".into()),
+            "serve il codice QR" => ("qr", tr("Sul telefono: WhatsApp › Impostazioni › Dispositivi collegati › Collega un dispositivo, poi inquadra questo codice.").into()),
             "collegato" => ("", String::new()),
-            "mancano api_id e api_hash" => ("api", "Sul sito di Telegram crea un'applicazione (nome a piacere, tipo Desktop) e copia qui api_id e api_hash. Restano su questo PC, cifrati.".into()),
-            "serve il numero" => ("telefono", "Il tuo numero, col prefisso del Paese.".into()),
-            "serve il codice" => ("codice", "Il codice è arrivato nell'app Telegram del telefono, oppure per SMS.".into()),
-            "serve la password" => ("password", if suggerimento.is_empty() { "La password della verifica in due passaggi.".into() } else { format!("La password della verifica in due passaggi. Suggerimento: {suggerimento}") }),
-            "" | "spento" | "in uscita" => ("attesa", "Un momento…".into()),
+            "mancano api_id e api_hash" => ("api", tr("Sul sito di Telegram crea un'applicazione (nome a piacere, tipo Desktop) e copia qui api_id e api_hash. Restano su questo PC, cifrati.").into()),
+            "serve il numero" => ("telefono", tr("Il tuo numero, col prefisso del Paese.").into()),
+            "serve il codice" => ("codice", tr("Il codice è arrivato nell'app Telegram del telefono, oppure per SMS.").into()),
+            "serve la password" => ("password", if suggerimento.is_empty() { tr("La password della verifica in due passaggi.").into() } else { trf!("La password della verifica in due passaggi. Suggerimento: {}", suggerimento) }),
+            "" | "spento" | "in uscita" => ("attesa", tr("Un momento…").into()),
             altro => ("attesa", altro.into()),
         };
         if s.get_passo() != passo { s.set_passo_errore("".into()); }
@@ -276,6 +291,7 @@ impl Finestra {
         // le impostazioni
         if let Some(i) = v.get("settings").and_then(Value::as_object) {
             misura(ui, t(i, "testi"));
+            parla(ui, t(i, "lingua"));
             let sticker = b(i, "sticker");
             if s.get_con_sticker() != sticker {
                 s.set_con_sticker(sticker);
@@ -295,13 +311,13 @@ impl Finestra {
         s.set_archiviate(if self.luogo == Luogo::Chat && cerca.is_empty() { archivio.len() as i32 } else { 0 });
         s.set_archiviate_non_letti(archivio.iter().map(|c| n(c, "non_letti")).sum::<i64>() as i32);
         let argomenti = v.get("argomenti").and_then(Value::as_object).filter(|a| self.luogo == Luogo::Gruppo(n(a, "gruppo")));
-        s.set_luogo(match self.luogo { Luogo::Chat => "".into(), Luogo::Archivio => "Archiviate".into(),
-            Luogo::Gruppo(g) => tutte.iter().find(|c| n(c, "chat") == g).map_or("Gruppo", |c| t(c, "nome")).into() });
+        s.set_luogo(match self.luogo { Luogo::Chat => "".into(), Luogo::Archivio => tr("Archiviate").into(),
+            Luogo::Gruppo(g) => tutte.iter().find(|c| n(c, "chat") == g).map_or(tr("Gruppo"), |c| t(c, "nome")).into() });
         s.set_elenco_vuoto(match (self.luogo, argomenti) {
             (Luogo::Gruppo(_), Some(a)) if !t(a, "errore").is_empty() => format!("Telegram: {}", t(a, "errore")).into(),
-            (Luogo::Gruppo(_), a) if a.is_none_or(|a| a.get("lista").and_then(Value::as_list).is_none()) => "Un momento…".into(),
-            (Luogo::Gruppo(_), _) => "Nessun argomento".into(),
-            _ => "Nessuna chat".into(),
+            (Luogo::Gruppo(_), a) if a.is_none_or(|a| a.get("lista").and_then(Value::as_list).is_none()) => tr("Un momento…").into(),
+            (Luogo::Gruppo(_), _) => tr("Nessun argomento").into(),
+            _ => tr("Nessuna chat").into(),
         });
         let in_archivio = self.luogo == Luogo::Archivio;
         let voci: Vec<VoceChat> = if let Luogo::Gruppo(g) = self.luogo {
@@ -324,12 +340,14 @@ impl Finestra {
             }).collect()
         };
         // chi non ha gia' la sua riga qui sopra
+        let tutta_telegram = quale == TELEGRAM && !cerca.is_empty() && s.get_cerca_modo() == 1;
+        let voci = if tutta_telegram { Vec::new() } else { voci };
         let mut titolo = "";
         let trovate: Vec<VoceTrovata> = if cerca.is_empty() { self.trovati.clear(); Vec::new() } else {
             let gia: std::collections::HashSet<String> = voci.iter().map(|v| id_chat(leggi_id(&v.id).0)).collect();
             self.trovati.iter().filter(|o| !gia.contains(t(o, "chat"))).map(|o| {
-                let suo = if b(o, "contatto") { "Contatti" } else if quale == WHATSAPP { "Su WhatsApp" } else { "Su Telegram" };
-                let genere = match t(o, "genere") { "canale" => "Canale", "gruppo" => "Gruppo", _ => "" };
+                let suo = if b(o, "contatto") && !tutta_telegram { tr("Contatti") } else if quale == WHATSAPP { tr("Su WhatsApp") } else { tr("Su Telegram") };
+                let genere = match t(o, "genere") { "canale" => tr("Canale"), "gruppo" => tr("Gruppo"), _ => "" };
                 let sotto = [genere, t(o, "sotto")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
                 VoceTrovata { id: t(o, "id").into(), nome: t(o, "nome").into(), iniziali: iniziali(t(o, "nome")), sotto: sotto.into(), titolo: if std::mem::replace(&mut titolo, suo) == suo { "".into() } else { suo.into() } }
             }).collect()
@@ -346,6 +364,7 @@ impl Finestra {
                 s.set_aperta_iniziali(iniziali(t(a, "nome")));
                 s.set_aperta_sotto(t(a, "sotto").into());
                 s.set_unisciti(t(a, "unisciti").into());
+                s.set_sondaggi(t(a, "sondaggi").into());
                 s.set_aperta_ha_foto(ha_foto);
                 s.set_aperta_foto(foto);
                 let fissati: Vec<_> = lista(a, "fissati").iter().map(|x| (n(x, "id"), t(x, "testo").to_string())).collect();
@@ -353,7 +372,13 @@ impl Finestra {
                 self.mostra_fissato(ui);
                 // una risposta partita prima di spostarsi, o un guasto senza niente dentro, non tocca cio' che si legge
                 if nuova || (n(a, "perno") == self.giro.perno && !(a.get("errore").and_then(Value::as_str).is_some() && lista(a, "messaggi").is_empty())) {
-                    let m = self.messaggi_di(a, s.get_scarica_foto());
+                    let mut m = self.messaggi_di(a, s.get_scarica_foto());
+                    // si legge piu' su e ne arrivano: il motore manda gli ultimi, e i piu' vecchi sparirebbero da sotto gli occhi. Se ne chiedono di piu'
+                    if !nuova && self.giro.perno == 0 && !s.get_attaccata() && self.messaggi.first().is_some_and(|p| !m.iter().any(|x| x.id == p.id)) {
+                        let nuovi = self.messaggi.last().map_or(0, |u| m.iter().rev().take_while(|x| x.id != u.id).count());
+                        let servono = self.messaggi.len() + nuovi;
+                        if nuovi > 0 && self.giro.quanti < servono { self.giro.quanti = servono; m = self.messaggi.clone(); self.sveglia() }
+                    }
                     self.lascia_foto(a);
                     if !m.iter().any(|x| x.id == s.get_ancora()) { s.set_ancora("".into()) }
                     if nuova { self.righe.set_vec(m.clone()); } else if m != self.messaggi { aggiorna(&self.righe, &m) }
@@ -378,12 +403,12 @@ impl Finestra {
         }
         self.vista = v;
         self.arrivati(ui);
-        if self.visore != 0 { if let Some((_, p)) = self.file_di(self.visore) { s.set_visore_attesa(p.map_or("Un momento…".into(), |p| format!("{p}%")).into()) } }
+        if self.visore != 0 { if let Some((_, p)) = self.file_di(self.visore) { s.set_visore_attesa(p.map_or(tr("Un momento…").into(), |p| format!("{p}%")).into()) } }
     }
 
     fn messaggi_di(&mut self, a: &Object, ui_scarica: bool) -> Vec<Messaggio> {
         let tutti = lista(a, "messaggi");
-        let breve: HashMap<i64, String> = tutti.iter().map(|m| (n(m, "id"), format!("{}: {}", if b(m, "mio") { "Tu" } else { t(m, "autore") }, if t(m, "testo").is_empty() { format!("[{}]", t(m, "tipo")) } else { t(m, "testo").replace('\n', " ") }))).collect();
+        let breve: HashMap<i64, String> = tutti.iter().map(|m| (n(m, "id"), format!("{}: {}", if b(m, "mio") { tr("Tu") } else { t(m, "autore") }, if t(m, "testo").is_empty() { format!("[{}]", tr(t(m, "tipo"))) } else { t(m, "testo").replace('\n', " ") }))).collect();
         let mut giorno = String::new();
         tutti.iter().map(|m| {
             let nuovo = t(m, "giorno") != giorno;
@@ -400,25 +425,65 @@ impl Finestra {
             let rapporto = if n(m, "largo") > 0 && n(m, "alto") > 0 { n(m, "alto") as f32 / n(m, "largo") as f32 } else if sticker >= 0 { 1.0 } else { 0.625 };
             let (percento, qui) = (m.get("percento").and_then(Value::as_integer), !t(m, "percorso").is_empty());
             let estensione = Path::new(file).extension().map(|e| e.to_string_lossy().to_uppercase()).filter(|e| e.len() <= 5).unwrap_or_else(|| "FILE".into());
+            let voto = self.sondaggio(m);
             let ascolta = ["vocale", "audio"].contains(&tipo) && !file.is_empty();
             Messaggio {
-                link: !link::trova(testo).is_empty(), ascolta, durata: match (percento, n(m, "secondi")) { (Some(p), _) => format!("{p}%"), (_, 0) => quanto_pesa(n(m, "byte")), (_, s) => minuti(s as f64) }.into(),
+                link: voto.is_none() && !link::trova(testo).is_empty(), ascolta, durata: match (percento, n(m, "secondi")) { (Some(p), _) => format!("{p}%"), (_, 0) => quanto_pesa(n(m, "byte")), (_, s) => minuti(s as f64) }.into(),
                 id: n(m, "id").to_string().into(), giorno: if nuovo { giorno.as_str().into() } else { "".into() }, mio: b(m, "mio"), autore: t(m, "nome").into(),
-                risposta: match n(m, "risponde_a") { 0 => "".into(), r => breve.get(&r).cloned().unwrap_or_else(|| "un messaggio di prima".into()).into() },
-                testo: if sticker >= 0 { "".into() } else if testo.is_empty() && file.is_empty() { format!("[{tipo}]").into() } else { testo.into() }, di_testo: tipo == "testo", servizio: tipo == "servizio",
-                file: match tipo { _ if file.is_empty() => "", "vocale" => "Messaggio vocale", "videomessaggio" => "Videomessaggio", _ => file }.into(),
-                sticker, si_vede, rapporto, segno: match (percento, tipo) { (Some(p), _) => format!("{p}%"), _ if guasto && !qui => "Non disponibile".into(), (_, "sticker") if sticker >= 0 => "Sticker".into(), (_, "gif") => "GIF".into(), (_, "video") if qui => "▶".into(), (_, "video") => format!("▶  {}", quanto_pesa(n(m, "byte"))),
+                risposta: match n(m, "risponde_a") { 0 => "".into(), r => breve.get(&r).cloned().unwrap_or_else(|| tr("un messaggio di prima").into()).into() },
+                testo: if sticker >= 0 { "".into() } else if testo.is_empty() && file.is_empty() { format!("[{}]", tr(tipo)).into() } else { testo.into() }, di_testo: tipo == "testo", servizio: tipo == "servizio",
+                file: match tipo { _ if file.is_empty() => "", "vocale" => tr("Messaggio vocale"), "videomessaggio" => tr("Videomessaggio"), _ => file }.into(),
+                sticker, si_vede, rapporto, segno: match (percento, tipo) { (Some(p), _) => format!("{p}%"), _ if guasto && !qui => tr("Non disponibile").into(), (_, "sticker") if sticker >= 0 => tr("Sticker").into(), (_, "gif") => "GIF".into(), (_, "video") if qui => "▶".into(), (_, "video") => format!("▶  {}", quanto_pesa(n(m, "byte"))),
                     (_, "foto") if !qui && !ui_scarica => quanto_pesa(n(m, "byte")), _ => String::new() }.into(), estensione: estensione.into(),
-                sotto_file: match percento { Some(p) if b(m, "mio") && !qui => format!("{} · {p}%", quanto_pesa(n(m, "byte"))), Some(p) => format!("{p}% di {} · premi per fermare", quanto_pesa(n(m, "byte"))), None => format!("{} · {}", quanto_pesa(n(m, "byte")), if qui { "premi per aprire" } else if guasto { "non disponibile" } else { "premi per scaricare" }) }.into(), ha_foto, foto,
-                ora: format!("{}{}{}", if b(m, "fissato") { "fissato · " } else { "" }, if t(m, "stato") == "fallito" { "non inviato " } else if b(m, "modificato") { "modificato " } else { "" }, t(m, "solo_ora")).into(),
+                sotto_file: match percento { Some(p) if b(m, "mio") && !qui => format!("{} · {p}%", quanto_pesa(n(m, "byte"))), Some(p) => trf!("{}% di {} · premi per fermare", p, quanto_pesa(n(m, "byte"))), None => format!("{} · {}", quanto_pesa(n(m, "byte")), if qui { tr("premi per aprire") } else if guasto { tr("non disponibile") } else { tr("premi per scaricare") }) }.into(), ha_foto, foto,
+                ora: format!("{}{}{}", if b(m, "fissato") { tr("fissato · ") } else { "" }, if t(m, "stato") == "fallito" { tr("non inviato ") } else if b(m, "modificato") { tr("modificato ") } else { "" }, t(m, "solo_ora")).into(),
                 stato: match t(m, "stato") { "in invio" => 1, "inviato" => 2, "letto" => 3, "fallito" => 4, _ => 0 },
-                reazioni: m.get("reazioni").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).map(|r| r.replace(" (anche tu)", "").replace("❤ ", "❤\u{fe0f} ")).collect::<Vec<_>>().join("   ").into(),
-                mia_reazione: m.get("reazioni").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).any(|r| r.ends_with("(anche tu)")), fissato: b(m, "fissato"),
+                reazioni: m.get("reazioni").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).map(|r| r.split(" (").next().unwrap_or(r).replace("❤ ", "❤\u{fe0f} ")).collect::<Vec<_>>().join("   ").into(),
+                mia_reazione: m.get("reazioni").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).any(|r| r.ends_with(')')), fissato: b(m, "fissato"),
                 // su Telegram, in una chat a due, si toglie per tutti anche cio' che ha scritto l'altro
                 per_tutti: b(m, "mio") || (servizio_di(self.giro.chat) == TELEGRAM && self.giro.chat > 0),
                 inoltrabile: !["sondaggio", "chiamata", "scaduto", "solo dal telefono", "altro", "servizio"].contains(&tipo) && !["in invio", "fallito"].contains(&t(m, "stato")),
+                ..voto.unwrap_or_default()
             }
         }).collect()
+    }
+
+    /// Un sondaggio: solo i campi suoi, il resto lo mette `messaggi_di`.
+    fn sondaggio(&self, m: &Object) -> Option<Messaggio> {
+        let v = m.get("voto").and_then(Value::as_object)?;
+        let (mie, quante) = (mie(v), n(v, "votanti"));
+        let prese = self.scheda.as_ref().filter(|s| s.0 == n(m, "id") && b(v, "si_vota")).map_or(&mie, |s| &s.1);
+        let scelte: Vec<Scelta> = lista(v, "scelte").iter().enumerate().map(|(i, s)| Scelta {
+            testo: t(s, "testo").into(), voti: if b(v, "conti") { format!("{} · {}%", n(s, "voti"), n(s, "percento")).into() } else { "".into() }, parte: if b(v, "conti") { n(s, "percento") as f32 / 100.0 } else { 0.0 },
+            presa: prese.contains(&i), giusta: b(s, "giusta"), sbagliata: b(s, "mia") && matches!(s.get("giusta"), Some(Value::Bool(false))),
+        }).collect();
+        let detto = [match (b(v, "quiz"), servizio_di(self.giro.chat) == TELEGRAM, b(v, "anonimo")) { (true, _, _) => "Quiz", (_, false, false) => tr("Sondaggio"), (_, true, false) => tr("Sondaggio pubblico"), _ => tr("Sondaggio anonimo") }.to_string(), if b(v, tr("chiuso")) { tr("chiuso").into() } else if b(v, "piu") { tr("più risposte").into() } else { String::new() },
+            match quante { 0 => tr("nessun voto").into(), 1 => tr("1 voto").into(), x => trf!("{} voti", x) }];
+        let id = SharedString::from(n(m, "id").to_string());
+        Some(Messaggio {
+            // lo stesso elenco se non e' cambiato: uno nuovo farebbe ridisegnare la riga
+            scelte: self.messaggi.iter().find(|x| x.id == id && x.scelte.iter().eq(scelte.iter().cloned())).map_or_else(|| ModelRc::new(VecModel::from(scelte)), |x| x.scelte.clone()),
+            sondaggio: true, piu_scelte: b(v, "piu"), si_vota: b(v, "si_vota"), ritira: b(v, "votato") && b(v, "si_vota"), da_votare: *prese != mie, sotto_voto: detto.into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ").into(), ..Default::default()
+        })
+    }
+
+    /// Un clic su una scelta (da 0): con una risposta sola e' gia' il voto, e sulla propria lo ritira.
+    fn scegli_voto(&mut self, ui: &Principale, id: i64, quale: usize) {
+        let Some(v) = self.vista.get("aperta").and_then(Value::as_object).and_then(|a| lista(a, "messaggi").into_iter().find(|m| n(m, "id") == id)?.get("voto")?.as_object()).cloned() else { return };
+        if !b(&v, "si_vota") { if !t(&v, "perche").is_empty() { self.dice(ui, t(&v, "perche")) } return }
+        if self.votando { return }
+        let mie = mie(&v);
+        if !b(&v, "piu") { return self.vota(id, if mie == [quale] { Vec::new() } else { vec![quale] }) }
+        let mut prese = self.scheda.take().filter(|s| s.0 == id).map_or(mie, |s| s.1);
+        match prese.iter().position(|x| *x == quale) { Some(i) => { prese.remove(i); } None => { prese.push(quale); prese.sort() } }
+        self.scheda = Some((id, prese));
+        self.disegna(ui);
+    }
+
+    fn vota(&mut self, id: i64, quali: Vec<usize>) {
+        if std::mem::replace(&mut self.votando, true) { return }
+        let p = Object::new().with("chat", id_chat(self.giro.chat)).with("messaggio", id).with("scelte", quali.into_iter().map(|i| i + 1).collect::<Vec<_>>());
+        self.comando_e_poi("messaggi.vota", p, move |f, _, _| { f.votando = false; f.scheda.take_if(|s| s.0 == id); });
     }
 
     /// La storia non e' arrivata: si richiede due volte, poi si dice.
@@ -510,14 +575,14 @@ impl Finestra {
     /// Il pannello si apre: i recenti, e i pacchetti di chi li ha.
     fn sticker_apri(&mut self, ui: &Principale) {
         self.pacchetti = vec![None];
-        ui.global::<Stato>().set_sticker_pacchetti(ModelRc::new(VecModel::from(vec![SharedString::from("Recenti")])));
+        ui.global::<Stato>().set_sticker_pacchetti(ModelRc::new(VecModel::from(vec![SharedString::from(tr("Recenti"))])));
         self.sticker_carica(ui, 0);
         let giro = self.elenco_giro;
         elenca("sticker.pacchetti", self.qui(), move |f, ui, v| {
             if f.elenco_giro < giro || f.pacchetti.is_empty() { return }
             let v = v.unwrap_or_default();
             f.pacchetti = std::iter::once(None).chain(v.iter().map(|p| Some(n(p, "id")))).collect();
-            ui.global::<Stato>().set_sticker_pacchetti(ModelRc::new(VecModel::from_iter(std::iter::once("Recenti".into()).chain(v.iter().map(|p| SharedString::from(t(p, "nome")))))));
+            ui.global::<Stato>().set_sticker_pacchetti(ModelRc::new(VecModel::from_iter(std::iter::once(tr("Recenti").into()).chain(v.iter().map(|p| SharedString::from(t(p, "nome")))))));
         });
     }
 
@@ -526,14 +591,14 @@ impl Finestra {
         self.svuota_elenco(ui);
         let (s, giro) = (ui.global::<Stato>(), self.elenco_giro);
         s.set_sticker_pacchetto(quale as i32);
-        s.set_sticker_detto("Un momento…".into());
+        s.set_sticker_detto(tr("Un momento…").into());
         let p = match pacchetto { Some(id) => self.qui().with("pacchetto", id), None => self.qui() };
         let whatsapp = servizio_di(self.giro.chat) == WHATSAPP;
         elenca("sticker.list", p, move |f, ui, v| {
             if f.elenco_giro != giro { return }
             let s = ui.global::<Stato>();
-            let Ok(v) = v else { return s.set_sticker_detto("Gli sticker non si riescono a leggere.".into()) };
-            s.set_sticker_detto(if !v.is_empty() { "" } else if whatsapp { "Qui compaiono i tuoi sticker\ne quelli passati nelle chat." } else { "Nessuno sticker." }.into());
+            let Ok(v) = v else { return s.set_sticker_detto(tr("Gli sticker non si riescono a leggere.").into()) };
+            s.set_sticker_detto(if !v.is_empty() { "" } else if whatsapp { tr("Qui compaiono i tuoi sticker\ne quelli passati nelle chat.") } else { tr("Nessuno sticker.") }.into());
             f.elenco = v.iter().map(|x| (n(x, "id"), t(x, "percorso").to_string())).collect();
             s.set_sticker_elenco(ModelRc::new(VecModel::from_iter(v.iter().map(|x| VoceSticker { emoji: t(x, "emoji").into(), foto: Default::default() }))));
         });
@@ -633,7 +698,7 @@ impl Finestra {
                 let o = r.as_ref().ok().filter(|o| b(o, "ok")).and_then(|o| lista(o, "results").first()?.get("data")?.as_object()).unwrap_or(&vuoto);
                 // i segni vecchi, come il cuore, senza questa coda si disegnano in bianco e nero
                 let v: Vec<SharedString> = o.get("reazioni").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).take(6).map(|e| if e.chars().count() == 1 && e < "\u{1f000}" { format!("{e}\u{fe0f}").into() } else { e.into() }).collect();
-                s.set_reazioni_perche(if !v.is_empty() { "".into() } else if t(o, "perche").is_empty() { "Le reazioni ora non rispondono".into() } else { t(o, "perche").into() });
+                s.set_reazioni_perche(if !v.is_empty() { "".into() } else if t(o, "perche").is_empty() { tr("Le reazioni ora non rispondono").into() } else { t(o, "perche").into() });
                 s.set_reazioni(ModelRc::new(VecModel::from(v)));
             }); });
         });
@@ -642,7 +707,7 @@ impl Finestra {
     fn mostra_fissato(&self, ui: &Principale) {
         let s = ui.global::<Stato>();
         s.set_fissato(self.fissati.get(self.fissato).map_or("".into(), |f| f.1.as_str().into()));
-        s.set_fissato_conto(if self.fissati.len() > 1 { format!("{} di {}", self.fissato + 1, self.fissati.len()).into() } else { "".into() });
+        s.set_fissato_conto(if self.fissati.len() > 1 { trf!("{} di {}", self.fissato + 1, self.fissati.len()).into() } else { "".into() });
     }
 
     /// Porta la chat al messaggio della striscia, che poi mostra il successivo.
@@ -665,7 +730,7 @@ impl Finestra {
             s.set_ancora(id.clone());
             arriva(self.ui.clone(), id, s.get_aperta(), 40);
         } else if self.giro.perno != self.vai { (self.giro.perno, self.giro.quanti) = (self.vai, FINESTRA); self.sveglia() }
-        else { self.vai = 0; self.dice(ui, "Quel messaggio non c'è più.") }
+        else { self.vai = 0; self.dice(ui, tr("Quel messaggio non c'è più.")) }
     }
 
     /// Letta e' la chat che la persona ha davanti: finestra in primo piano, e la vista sulla chat.
@@ -691,7 +756,7 @@ impl Finestra {
                 match &r {
                     Ok(o) if b(o, "ok") => { let d = lista(o, "results").first().and_then(|x| x.get("data")).and_then(Value::as_object).cloned().unwrap_or_default(); poi(f, ui, Ok(&d)) }
                     altro => {
-                        let detto = altro.as_ref().map_or("il motore non risponde", |o| t(o, "error"));
+                        let detto = altro.as_ref().map_or(tr("il motore non risponde"), |o| t(o, "error"));
                         f.dice(ui, detto.strip_prefix(&format!("{id}: ")).unwrap_or(detto));
                         poi(f, ui, Err(()))
                     }
@@ -721,27 +786,85 @@ impl Finestra {
         self.luogo = dove;
         self.giro.gruppo = if let Luogo::Gruppo(g) = dove { g } else { 0 };
         ui.global::<Stato>().set_cercato("".into());
+        ui.global::<Stato>().set_cerca_modi(false);
+        ui.global::<Stato>().set_cerca_modo(0);
+        ui.global::<Stato>().set_cerca_detto("".into());
         self.cerca_giro += 1;
         self.disegna(ui);
         self.sveglia();
     }
 
-    /// Oltre alle chat, la rubrica e Telegram intera: si chiede quando la persona smette di scrivere.
-    fn cerca(&mut self, ui: &Principale) {
-        self.cerca_giro += 1;
-        self.disegna(ui);
+    /// Oltre alle chat, la rubrica: si guarda quando la persona smette di scrivere. Su Telegram si puo' cercare invece in tutta Telegram,
+    /// e allora si vede solo quello, e si chiede solo col tasto o con Invio.
+    fn cerca(&mut self, ui: &Principale, come: Cerca) {
         let s = ui.global::<Stato>();
-        let (giro, testo) = (self.cerca_giro, s.get_cercato().trim().to_string());
-        if testo.is_empty() || !s.get_passo().is_empty() || matches!(self.luogo, Luogo::Gruppo(_)) { self.trovati.clear(); return }
-        let p = Object::new().with("testo", testo).with("servizio", ["whatsapp", "telegram"][s.get_servizio() as usize]);
-        slint::Timer::single_shot(Duration::from_millis(300), move || {
+        let testo = s.get_cercato().trim().to_string();
+        let telegram = s.get_servizio() == 1;
+        let niente = testo.is_empty() || !s.get_passo().is_empty() || matches!(self.luogo, Luogo::Gruppo(_));
+        match come { Cerca::In(q) => s.set_cerca_modo(q), _ if niente || !telegram => s.set_cerca_modo(0), _ => {} }
+        let fuori = s.get_cerca_modo() == 1;
+        if matches!(come, Cerca::Invio) && !fuori { return }
+        self.cerca_giro += 1;
+        s.set_cerca_modi(telegram && !niente);
+        let manca = if !fuori || the_chat::comandi::numero_di(&testo).is_some() { "" }
+            else if testo.chars().all(|c| !c.is_alphabetic()) { tr("Numero col prefisso, come +39") }
+            else if testo.chars().count() < 3 { tr("Almeno 3 lettere") }
+            else if matches!(come, Cerca::Scritto) { tr("Premi Invio per cercare") } else { "" };
+        let aspetta = !manca.is_empty() || (fuori && matches!(come, Cerca::Scritto));
+        s.set_cerca_detto(if !manca.is_empty() { manca } else if aspetta { tr("Premi Invio per cercare") } else if fuori { tr("Un momento…") } else { "" }.into());
+        if niente || fuori || matches!(come, Cerca::In(_)) { self.trovati.clear() }
+        self.disegna(ui);
+        if niente || aspetta { return }
+        let giro = self.cerca_giro;
+        let p = Object::new().with("testo", testo).with("servizio", if telegram { "telegram" } else { "whatsapp" }).with("fuori", fuori);
+        slint::Timer::single_shot(Duration::from_millis(if matches!(come, Cerca::Scritto) { 300 } else { 0 }), move || {
             if con(|f, _| f.cerca_giro == giro) != Some(true) { return }
             std::thread::spawn(move || {
                 let r = canale::chiedi("POST", "/commands", Some(Object::new().with("id", "contatti.cerca").with("params", p).with("finestra", true).with("limit", 100i64)));
-                let v: Vec<Object> = r.ok().and_then(|o| Some(lista(lista(&o, "results").first()?, "data").into_iter().cloned().collect())).unwrap_or_default();
-                let _ = slint::invoke_from_event_loop(move || { con(|f, ui| if f.cerca_giro == giro { f.trovati = v; f.disegna(ui) }); });
+                let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
+                    if f.cerca_giro != giro { return }
+                    f.trovati = r.as_ref().ok().filter(|o| b(o, "ok")).and_then(|o| Some(lista(lista(o, "results").first()?, "data").into_iter().cloned().collect())).unwrap_or_default();
+                    f.disegna(ui);
+                    let nessuno = f.trovati.is_empty() && f.voci.is_empty();
+                    let detto = match &r {
+                        Ok(o) if !b(o, "ok") => t(o, "error").trim_start_matches("contatti.cerca: "),
+                        Err(_) => tr("Il motore non risponde"),
+                        _ if nessuno && fuori => tr("Nessuno su Telegram"),
+                        _ if nessuno && telegram => tr("Nessuno in rubrica"),
+                        _ => "",
+                    };
+                    ui.global::<Stato>().set_cerca_detto(detto.into());
+                }); });
             });
         });
+    }
+
+    // ---- un sondaggio nuovo ----
+    fn sondaggio_apri(&mut self, ui: &Principale) {
+        let s = ui.global::<Stato>();
+        self.nuovo = (String::new(), vec![String::new(); 2]);
+        self.nuove_scelte.set_vec(vec![SharedString::new(); 2]);
+        s.set_sondaggio_scelte(ModelRc::from(self.nuove_scelte.clone()));
+        s.set_sondaggio_pronto(false);
+        s.set_sondaggio_piu(false);
+        s.set_sondaggio_anonimo(true);
+        s.set_avviso("".into());
+        s.set_sondaggio_aperto(true);
+    }
+
+    fn sondaggio_scritto(&mut self, ui: &Principale, quale: Option<usize>, testo: &str) {
+        match quale { None => self.nuovo.0 = testo.into(), Some(i) => if let Some(x) = self.nuovo.1.get_mut(i) { *x = testo.into() } }
+        if self.nuovo.1.len() < 12 && self.nuovo.1.iter().all(|x| !x.trim().is_empty()) { self.nuovo.1.push(String::new()); self.nuove_scelte.push(SharedString::new()) }
+        ui.global::<Stato>().set_sondaggio_pronto(!self.nuovo.0.trim().is_empty() && self.nuovo.1.iter().filter(|x| !x.trim().is_empty()).count() > 1);
+    }
+
+    fn sondaggio_crea(&mut self, ui: &Principale) {
+        let s = ui.global::<Stato>();
+        s.set_sondaggio_pronto(false);   // un clic solo
+        let p = Object::new().with("chat", id_chat(self.giro.chat)).with("domanda", self.nuovo.0.trim()).with("scelte", self.nuovo.1.iter().map(|x| x.trim()).filter(|x| !x.is_empty()).collect::<Vec<_>>()).with("piu", s.get_sondaggio_piu());
+        let p = if s.get_sondaggi() == "anonimo" { p.with("anonimo", s.get_sondaggio_anonimo()) } else { p };
+        let p = if self.giro.argomento != 0 { p.with("argomento", self.giro.argomento) } else { p };
+        self.comando_e_poi("messaggi.sondaggio", p, |_, ui, r| { let s = ui.global::<Stato>(); if r.is_ok() { s.set_sondaggio_aperto(false) } else { s.set_sondaggio_pronto(true) } });
     }
 
     /// Una voce dell'elenco: un gruppo diviso in argomenti si apre nella barra, il resto a destra.
@@ -758,6 +881,7 @@ impl Finestra {
         self.ferma(ui);
         self.chiudi_visore(ui);
         self.attesi.clear();
+        self.scheda = None;
         self.giro = Giro { chat, argomento, quanti: PAGINA, perno: 0, subito: true, ..self.giro };
         self.letti = 0;
         self.vai = 0;
@@ -775,6 +899,7 @@ impl Finestra {
         self.ferma(ui);
         self.chiudi_visore(ui);
         self.attesi.clear();
+        self.scheda = None;
         self.giro = Giro { chat: 0, argomento: 0, subito: true, ..self.giro };
         self.bozza_nota.clear();
         let s = ui.global::<Stato>();
@@ -794,11 +919,12 @@ impl Finestra {
                 let _ = slint::invoke_from_event_loop(move || { con(|x, ui| if x.sopra == Sopra::File(f) { let s = ui.global::<Stato>(); s.set_sopra_foto(slint::Image::from_rgba8(p)); s.set_sopra_ha_foto(true) }); });
             });
         }
+        s.set_sopra_modifica(matches!(sopra, Sopra::Modifica(_)));
         s.set_sopra_casella(match &sopra {
             Sopra::Niente => String::new(),
-            Sopra::Rispondi(id) => format!("Rispondi a: {}", breve(*id)),
-            Sopra::Modifica(id) => format!("Modifica: {}", breve(*id)),
-            Sopra::File(f) => format!("Allegato: {} · {}", Path::new(f).file_name().unwrap_or_default().to_string_lossy(), quanto_pesa(std::fs::metadata(f).map_or(0, |m| m.len() as i64))),
+            Sopra::Rispondi(id) => trf!("Rispondi a: {}", breve(*id)),
+            Sopra::Modifica(id) => trf!("Modifica: {}", breve(*id)),
+            Sopra::File(f) => trf!("Allegato: {} · {}", Path::new(f).file_name().unwrap_or_default().to_string_lossy(), quanto_pesa(std::fs::metadata(f).map_or(0, |m| m.len() as i64))),
         }.into());
         if matches!(self.sopra, Sopra::Modifica(_)) && !matches!(sopra, Sopra::Modifica(_)) { s.set_bozza(self.bozza_nota.as_str().into()) }
         self.sopra = sopra;
@@ -866,10 +992,12 @@ impl Finestra {
             "salva" => self.con_il_file(ui, id, Fine::Salva),
             "togli-reazione" => {
                 let mia = lista(self.vista.get("aperta").and_then(Value::as_object).unwrap_or(&Object::new()), "messaggi").iter().find(|m| n(m, "id") == id)
-                    .and_then(|m| m.get("reazioni")?.as_list()?.iter().filter_map(Value::as_str).find(|r| r.ends_with("(anche tu)"))?.split(' ').next().map(str::to_string));
+                    .and_then(|m| m.get("reazioni")?.as_list()?.iter().filter_map(Value::as_str).find(|r| r.ends_with(')'))?.split(' ').next().map(str::to_string));
                 if let Some(e) = mia { self.comando("messaggi.reagisci", p().with("reazione", e).with("togli", true)) }
             }
-            altro => if let Some(e) = altro.strip_prefix("reagisci ") { self.comando("messaggi.reagisci", p().with("reazione", e.trim_end_matches('\u{fe0f}'))) },
+            "ritira" => self.vota(id, Vec::new()),
+            "vota" => if let Some((_, quali)) = self.scheda.clone().filter(|s| s.0 == id) { self.vota(id, quali) },
+            altro => if let Some(i) = altro.strip_prefix("scegli ") { self.scegli_voto(ui, id, i.parse().unwrap_or(0)) } else if let Some(e) = altro.strip_prefix("reagisci ") { self.comando("messaggi.reagisci", p().with("reazione", e.trim_end_matches('\u{fe0f}'))) },
         }
     }
 }
@@ -908,7 +1036,7 @@ impl Finestra {
                 std::thread::spawn(move || {
                     let Some(dove) = sistema::scegli_dove(&nome) else { return };
                     sistema::da_internet(&p);
-                    if std::fs::copy(&p, dove).is_err() { avverti("Il file non si è potuto salvare lì.") }
+                    if std::fs::copy(&p, dove).is_err() { avverti(tr("Il file non si è potuto salvare lì.")) }
                 });
             }
         }
@@ -923,7 +1051,7 @@ impl Finestra {
             if percento.is_none() && (a.visto || n(&m, "guasto_giro") != a.giro) {
                 if a.fine == Fine::Allarga && self.visore == a.id { self.chiudi_visore(ui) }
                 let g = t(&m, "guasto");
-                self.dice(ui, &if g.is_empty() { "Il file non si riesce a scaricare. Riprova più tardi.".to_string() } else { maiuscola(g) });
+                self.dice(ui, &if g.is_empty() { tr("Il file non si riesce a scaricare. Riprova più tardi.").to_string() } else { maiuscola(g) });
                 continue;
             }
             self.attesi.push(Atteso { visto: a.visto || percento.is_some(), ..a });
@@ -995,7 +1123,7 @@ impl Finestra {
             let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
                 if !f.audio.as_ref().is_some_and(|a| a.2 == questo) { return }
                 f.ferma_audio(ui);
-                if !bene { f.dice(ui, "Windows non sa leggere questo audio qui dentro: lo apro fuori."); f.con_il_file(ui, id, Fine::Apri) }
+                if !bene { f.dice(ui, tr("Windows non sa leggere questo audio qui dentro: lo apro fuori.")); f.con_il_file(ui, id, Fine::Apri) }
             }); });
         });
     }
@@ -1045,7 +1173,7 @@ impl Finestra {
     /// Si sta registrando per questa chat: prima si manda o si annulla.
     fn occupata(&mut self, ui: &Principale) -> bool {
         let si = self.registra.is_some();
-        if si { self.dice(ui, "Stai registrando un vocale: prima invialo o annullalo.") }
+        if si { self.dice(ui, tr("Stai registrando un vocale: prima invialo o annullalo.")) }
         si
     }
 
@@ -1063,8 +1191,8 @@ impl Finestra {
         let piccola = if foto { Default::default() } else { self.foto(t(&m, "miniatura"), 640) };
         let piccola = if piccola.0 { piccola } else { self.mini(id, t(&m, "mini")) };
         s.set_visore_foto(piccola.1);
-        s.set_visore_attesa("Un momento…".into());
-        s.set_visore_detto(format!("{}, {}", if b(&m, "mio") { "Tu" } else { t(&m, "autore") }, t(&m, "ora")).into());
+        s.set_visore_attesa(tr("Un momento…").into());
+        s.set_visore_detto(format!("{}, {}", if b(&m, "mio") { tr("Tu") } else { t(&m, "autore") }, t(&m, "ora")).into());
         s.set_visore_pronto(false);
         s.set_visore(true);
         self.con_il_file(ui, id, Fine::Allarga);
@@ -1077,7 +1205,7 @@ impl Finestra {
             let i = rimpicciolita(&p, 2000);
             let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
                 if f.visore != id { return }
-                match i { Some(i) => { let s = ui.global::<Stato>(); s.set_visore_foto(slint::Image::from_rgba8(i)); s.set_visore_pronto(true) } None => { f.chiudi_visore(ui); f.dice(ui, "Questa foto non si riesce ad aprire.") } }
+                match i { Some(i) => { let s = ui.global::<Stato>(); s.set_visore_foto(slint::Image::from_rgba8(i)); s.set_visore_pronto(true) } None => { f.chiudi_visore(ui); f.dice(ui, tr("Questa foto non si riesce ad aprire.")) } }
             }); });
         });
     }
@@ -1108,7 +1236,7 @@ impl Finestra {
                     });
                 });
             });
-            if !bene { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| if f.visore == id { f.chiudi_visore(ui); f.dice(ui, "Windows non sa leggere questo video qui dentro: lo apro fuori."); f.con_il_file(ui, id, Fine::Apri) }); }); }
+            if !bene { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| if f.visore == id { f.chiudi_visore(ui); f.dice(ui, tr("Windows non sa leggere questo video qui dentro: lo apro fuori.")); f.con_il_file(ui, id, Fine::Apri) }); }); }
         });
     }
 
@@ -1182,9 +1310,9 @@ fn arriva(w: slint::Weak<Principale>, id: SharedString, chat: SharedString, volt
 }
 
 /// Le righe del pannello, e a quale riga comincia ogni gruppo.
-fn mostra_emoji(s: &Stato, righe: Vec<emoji::Riga>) {
+fn mostra_emoji(s: &Stato, righe: Vec<emoji::Riga>, usate: bool) {
     let segno = |i: usize| righe.get(i + 1).and_then(|r| r.emoji.first()).map_or("", |e| e.segno);
-    let gruppi: Vec<GruppoEmoji> = righe.iter().enumerate().filter(|(_, r)| !r.titolo.is_empty()).map(|(i, r)| GruppoEmoji { segno: if r.titolo == "Usate di recente" { "🕘" } else { segno(i) }.into(), nome: r.titolo.into(), riga: i as i32 }).collect();
+    let gruppi: Vec<GruppoEmoji> = righe.iter().enumerate().filter(|(_, r)| !r.titolo.is_empty()).map(|(i, r)| GruppoEmoji { segno: if i == 0 && usate { "🕘" } else { segno(i) }.into(), nome: r.titolo.into(), riga: i as i32 }).collect();
     s.set_emoji_gruppi(ModelRc::new(VecModel::from(gruppi)));
     s.set_emoji_righe(ModelRc::new(VecModel::from(righe.into_iter().map(|r| RigaEmoji { titolo: r.titolo.into(), emoji: ModelRc::new(VecModel::from(r.emoji.into_iter().map(|e| Faccina { segno: e.segno.into(), nome: e.nome.into() }).collect::<Vec<_>>())) }).collect::<Vec<_>>())));
 }
@@ -1208,16 +1336,26 @@ fn da_base64(t: &str) -> Option<Vec<u8>> {
     Some(fuori)
 }
 
-/// Quanto occupano i file, per le impostazioni.
+/// Quanto occupano i file, per le impostazioni. Fuori da tutti e due i servizi non c'e' niente da contare.
 fn conta_spazio() {
-    con(|f, _| f.comando_e_poi("file.spazio", Object::new(), |_, ui, r| if let Ok(d) = r {
+    con(|f, ui| { let s = ui.global::<Stato>(); if !s.get_telegram_dentro() && !s.get_whatsapp_dentro() { return } f.comando_e_poi("file.spazio", Object::new(), |_, ui, r| if let Ok(d) = r {
         let quanti = n(d, "file");
-        ui.global::<Stato>().set_spazio(format!("{quanti} file sul PC: {}. Più {} di messaggi salvati.", quanto_pesa(n(d, "byte")), quanto_pesa(n(d, "database"))).into());
-    }));
+        let (file, resto) = (quanto_pesa(n(d, "byte")), quanto_pesa(n(d, "database")));
+        ui.global::<Stato>().set_spazio(if quanti == 1 { trf!("Un file sul PC: {}. Più {} di messaggi salvati.", file, resto) } else { trf!("{} file sul PC: {}. Più {} di messaggi salvati.", quanti, file, resto) }.into());
+    })});
 }
 
 fn scarica(file: i64, smetti: bool) {
     std::thread::spawn(move || { let _ = canale::chiedi("POST", "/scarica", Some(Object::new().with("file_id", file).with("smetti", smetti))); });
+}
+
+/// La lingua della finestra. I testi di `ui/` cambiano da soli; il resto lo riscrive `disegna`.
+fn parla(ui: &Principale, quale: &str) {
+    let s = ui.global::<Stato>();
+    if s.get_lingua() == quale { return }
+    s.set_lingua(quale.into());
+    let _ = slint::select_bundled_translation(if quale == "it" { "" } else { "en" });
+    if lingua::scegli((quale == "it") as usize) && s.get_vista() == "impostazioni" { slint::Timer::single_shot(Duration::ZERO, conta_spazio) }
 }
 
 /// Quanto sono grandi testi ed emoji.
@@ -1256,7 +1394,7 @@ fn aspetta(sveglia: mpsc::Sender<Sveglia>) {
                 std::thread::sleep(Duration::from_millis(300));
             }
             Err(Muto::Porta(_) | Muto::Altro) => {
-                avverti("La porta del motore è occupata da un altro programma: scegline un'altra con THECHAT_PORT.");
+                avverti(tr("La porta del motore è occupata da un altro programma: scegline un'altra con THECHAT_PORT."));
                 std::thread::sleep(Duration::from_secs(5));
             }
         }
@@ -1314,14 +1452,16 @@ fn collega(ui: &Principale) {
     let (righe, quadri) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     F.set(Some(Finestra {
         ui: ui.as_weak(), sveglia: manda.clone(), giro: Giro::default(), vista: Object::new(), bozza_nota: String::new(), sopra: Sopra::Niente,
-        foto: HashMap::new(), codice: String::new(), voci: Vec::new(), trovati: Vec::new(), trovate: Vec::new(), cerca_giro: 0, messaggi: Vec::new(), righe: righe.clone(), letti: 0, fissati: Vec::new(), fissato: 0, vai: 0, guasti: 0, avvisi: 0, luogo: Luogo::Chat, prima: Luogo::Chat, attesi: Vec::new(), figure: HashMap::new(), quadri: quadri.clone(), pacchetti: Vec::new(), elenco: Vec::new(), elenco_visto: Default::default(), elenco_giro: 0, audio: None, ascolti: 0, registra: None, gira: None, visore: 0, video: None,
+        foto: HashMap::new(), codice: String::new(), scheda: None, votando: false, voci: Vec::new(), trovati: Vec::new(), trovate: Vec::new(), cerca_giro: 0, nuovo: Default::default(), nuove_scelte: Default::default(), messaggi: Vec::new(), righe: righe.clone(), letti: 0, fissati: Vec::new(), fissato: 0, vai: 0, guasti: 0, avvisi: 0, luogo: Luogo::Chat, prima: Luogo::Chat, attesi: Vec::new(), figure: HashMap::new(), quadri: quadri.clone(), pacchetti: Vec::new(), elenco: Vec::new(), elenco_visto: Default::default(), elenco_giro: 0, audio: None, ascolti: 0, registra: None, gira: None, visore: 0, video: None,
     }));
+    // prima che il motore risponda la lingua si legge da qui
+    parla(ui, lingua::LINGUE[the_chat::dati::leggi_impostazioni(&the_chat::dati::cartella(None)).0.lingua]);
     let s = ui.global::<Stato>();
     s.set_versione(env!("CARGO_PKG_VERSION").into());
     s.set_messaggi(righe.into());
     s.set_sticker(quadri.into());
     s.set_passo("attesa".into());
-    s.set_passo_detto("Un momento…".into());
+    s.set_passo_detto(tr("Un momento…").into());
     s.on_chiudi(chiudi);
     s.on_scegli_servizio(|q| { con(|f, ui| { let s = ui.global::<Stato>(); if q != s.get_servizio() { if f.occupata(ui) { return } f.lascia(ui) } s.set_servizio(q); s.set_passo_errore("".into()); s.set_vista("chat".into()); f.vai(ui, Luogo::Chat) }); });
     s.on_apri(|id| { con(|f, ui| { let (c, a) = leggi_id(&id); f.scegli(ui, c, a) }); });
@@ -1331,11 +1471,20 @@ fn collega(ui: &Principale) {
     s.on_visore_vai(|passo| { con(|f, ui| f.altra_foto(ui, passo as i64)); });
     s.on_visore_cosa(|cosa| { con(|f, ui| f.su_messaggio(ui, f.visore, &cosa)); });
     s.on_unisciti_via(|| { con(|f, _| f.comando("chat.unisciti", Object::new().with("chat", id_chat(f.giro.chat)))); });
-    s.on_cerca(|_| { con(|f, ui| f.cerca(ui)); });
+    s.on_cerca(|_| { con(|f, ui| f.cerca(ui, Cerca::Scritto)); });
+    s.on_cerca_in(|q| { con(|f, ui| f.cerca(ui, Cerca::In(q))); });
+    s.on_sondaggio_apri(|| { con(|f, ui| f.sondaggio_apri(ui)); });
+    s.on_sondaggio_domanda(|t| { con(|f, ui| f.sondaggio_scritto(ui, None, &t)); });
+    s.on_sondaggio_scelta(|i, t| { con(|f, ui| f.sondaggio_scritto(ui, Some(i as usize), &t)); });
+    s.on_sondaggio_crea(|| { con(|f, ui| f.sondaggio_crea(ui)); });
+    s.on_cerca_via(|| { con(|f, ui| f.cerca(ui, Cerca::Invio)); });
     s.on_apri_trovato(|id| { con(|f, ui| if !f.occupata(ui) {
         // da adesso ha una chat: quando entra nell'elenco non si mostra due volte
         let chi = id.to_string();
-        f.comando_e_poi("contatti.apri", Object::new().with("contatto", id.as_str()), move |f, _, r| if let (Ok(r), Some(o)) = (r, f.trovati.iter_mut().find(|o| t(o, "id") == chi)) { o.set("chat", t(r, "id")) })
+        f.comando_e_poi("contatti.apri", Object::new().with("contatto", id.as_str()), move |f, ui, r| if let Ok(r) = r {
+            if let Some(o) = f.trovati.iter_mut().find(|o| t(o, "id") == chi) { o.set("chat", t(r, "id")) }
+            f.apri(ui, n(r, "chat"), 0)
+        })
     }); });
     s.on_invia(|t| { con(|f, ui| f.invia(ui, &t)); });
     s.on_su_chat(|id, cosa, v| { con(|f, _| {
@@ -1384,18 +1533,18 @@ fn collega(ui: &Principale) {
             return f.sticker_apri(ui);
         }
         f.svuota_elenco(ui);
-        mostra_emoji(&s, emoji::tutte(&[]));
+        mostra_emoji(&s, emoji::tutte(&[]), false);
         s.set_emoji_aperta(true);
         std::thread::spawn(|| {
             let r = canale::chiedi("POST", "/emoji", Some(Object::new()));
             let usate: Vec<String> = r.ok().and_then(|o| Some(o.get("usate")?.as_list()?.iter().filter_map(Value::as_str).map(str::to_string).collect())).unwrap_or_default();
             // se intanto si e' cercato o chiuso, non si tocca
-            let _ = slint::invoke_from_event_loop(move || { con(|_, ui| { let s = ui.global::<Stato>(); if !usate.is_empty() && s.get_emoji_aperta() && s.get_emoji_cercata().is_empty() { mostra_emoji(&s, emoji::tutte(&usate)) } }); });
+            let _ = slint::invoke_from_event_loop(move || { con(|_, ui| { let s = ui.global::<Stato>(); if !usate.is_empty() && s.get_emoji_aperta() && s.get_emoji_cercata().is_empty() { mostra_emoji(&s, emoji::tutte(&usate), true) } }); });
         });
     }); });
     // chiuso il pannello, l'elenco non resta in memoria
     s.on_emoji_chiudi(|| { con(|f, ui| { f.svuota_elenco(ui); let s = ui.global::<Stato>(); s.set_emoji_aperta(false); s.set_emoji_cercata("".into()); s.set_emoji_righe(ModelRc::default()); s.set_emoji_gruppi(ModelRc::default()); }); alleggerisci() });
-    s.on_emoji_cerca(|t| { con(|_, ui| mostra_emoji(&ui.global::<Stato>(), if t.trim().is_empty() { emoji::tutte(&[]) } else { emoji::cerca(&t) })); });
+    s.on_emoji_cerca(|t| { con(|_, ui| mostra_emoji(&ui.global::<Stato>(), if t.trim().is_empty() { emoji::tutte(&[]) } else { emoji::cerca(&t) }, false)); });
     // entra nella casella come se fosse un tasto: dove sta il cursore, e Ctrl+Z la toglie
     let w = ui.as_weak();
     s.on_emoji_metti(move |e| {
@@ -1415,6 +1564,7 @@ fn collega(ui: &Principale) {
     s.on_sticker_manda(|i| { con(|f, ui| f.sticker_manda(ui, i.max(0) as usize)); });
     s.on_sticker_carica(|i| { con(|f, ui| f.sticker_carica(ui, i.max(0) as usize)); });
     s.on_testi_cambia(|quale| { con(|f, ui| { misura(ui, &quale); f.comando("settings.cambia", Object::new().with("testi", quale.as_str())) }); });
+    s.on_lingua_cambia(|quale| { con(|f, _| f.comando("settings.cambia", Object::new().with("lingua", quale.as_str()))); });
     s.on_interruttore(|nome, v| { con(|f, _| f.comando("settings.cambia", Object::new().with(nome.as_str(), v))); });
     s.on_esci(|q| entra("esci", if q == 0 { "whatsapp" } else { "telegram" }, ""));
     s.on_entra(|passo, uno, due| entra(&passo, &uno, &due));
@@ -1436,7 +1586,7 @@ fn collega(ui: &Principale) {
         f.chiudi_visore(ui);
         f.ferma(ui);
         f.ferma_audio(ui);
-        ui.global::<Stato>().set_spazio("Elimino…".into());
+        ui.global::<Stato>().set_spazio(tr("Elimino…").into());
         // le immagini gia' disegnate restano finche' si guarda questa chat
         f.comando_e_poi("file.svuota", Object::new(), |_, _, _| slint::Timer::single_shot(Duration::ZERO, conta_spazio));
     }); });
@@ -1455,7 +1605,7 @@ fn entra(passo: &str, uno: &str, due: &str) {
         let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
             let s = ui.global::<Stato>();
             s.set_passo_lavora(false);
-            match r { Ok(o) if b(&o, "ok") => {} Ok(o) => s.set_passo_errore(t(&o, "error").into()), Err(_) => s.set_passo_errore("il motore non risponde".into()) }
+            match r { Ok(o) if b(&o, "ok") => {} Ok(o) => s.set_passo_errore(t(&o, "error").into()), Err(_) => s.set_passo_errore(tr("il motore non risponde").into()) }
             f.sveglia();
         }); });
     });
@@ -1463,8 +1613,9 @@ fn entra(passo: &str, uno: &str, due: &str) {
 
 /// Alla chiusura la bozza si salva, e il motore si spegne se deve.
 fn chiudi() {
-    CHIUDO.store(true, Ordering::Relaxed);
+    if CHIUDO.swap(true, Ordering::Relaxed) { return }
     let cosa = con(|f, ui| {
+        f.ferma(ui);
         f.ferma_video(ui);
         f.ferma_audio(ui);
         if let Some(r) = f.registra.take() { let _ = r.send(microfono::Fine::Butta); }

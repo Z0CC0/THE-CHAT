@@ -5,7 +5,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::json::{Object, Value};
+use crate::lingua::{tr, traduci};
 use crate::td::tipo;
+use crate::trf;
 
 pub const WHATSAPP: usize = 0;
 pub const TELEGRAM: usize = 1;
@@ -31,7 +33,7 @@ pub struct Servizio {
 pub enum Accesso { #[default] Spento, Parametri, Telefono, Codice, Password, Qr, Altro(String), Pronto, Uscita, Chiuso }
 
 impl Accesso {
-    pub fn nome(&self) -> &str {
+    pub fn nome(&self) -> String {
         match self {
             Accesso::Spento | Accesso::Chiuso => "spento",
             Accesso::Parametri => "mancano api_id e api_hash",
@@ -39,10 +41,10 @@ impl Accesso {
             Accesso::Codice => "serve il codice",
             Accesso::Password => "serve la password",
             Accesso::Qr => "serve il codice QR",
-            Accesso::Altro(perche) => perche,
+            Accesso::Altro(perche) => return traduci(perche),
             Accesso::Pronto => "collegato",
             Accesso::Uscita => "in uscita",
-        }
+        }.into()
     }
 }
 
@@ -53,7 +55,24 @@ pub enum Genere { #[default] Privata, Gruppo, Canale, Segreta }
 pub struct Messaggio {
     pub id: i64, pub chat: i64, pub argomento: i64, pub mio: bool, pub autore: String, pub testo: String, pub tipo: String, pub data: i64,
     pub modificato: bool, pub fissato: bool, pub letto: bool, pub in_invio: bool, pub fallito: bool,
-    pub risponde_a: Option<i64>, pub reazioni: Vec<(String, i64, bool)>, pub file: Option<Allegato>,
+    pub risponde_a: Option<i64>, pub reazioni: Vec<(String, i64, bool)>, pub file: Option<Allegato>, pub sondaggio: Option<Box<Sondaggio>>,
+}
+
+/// Un sondaggio, con le scelte nell'ordine in cui si mostrano.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Sondaggio {
+    pub scelte: Vec<Scelta>, pub votanti: i64, pub piu: bool, pub cambia: bool, pub chiuso: bool, pub quiz: bool, pub anonimo: bool,
+    /// Vuoto se si puo' votare.
+    pub perche: String,
+}
+
+/// `posto` e' il numero con cui la chiama il servizio, che puo' mostrarle in un altro ordine.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Scelta { pub posto: i64, pub testo: String, pub voti: i64, pub percento: i64, pub mia: bool, pub giusta: Option<bool> }
+
+impl Sondaggio {
+    pub fn votato(&self) -> bool { self.scelte.iter().any(|s| s.mia) }
+    pub fn si_vota(&self) -> bool { self.perche.is_empty() && !self.chiuso && (self.cambia || !self.votato()) }
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -118,6 +137,8 @@ pub struct Modello {
     pub cercate: HashSet<i64>,
     /// I gruppi e i canali a cui si e' chiesto di entrare, e decide chi li amministra.
     pub richiesti: HashSet<i64>,
+    /// I gruppi in cui si e' amministratori anonimi.
+    anonimi: HashSet<i64>,
     /// Cresce a ogni cambiamento che si vede: la finestra rilegge quando cambia.
     pub revisione: u64,
 }
@@ -193,26 +214,46 @@ fn contenuto(c: &Object) -> (String, String, Option<Allegato>) {
     (tipo.into(), testo, file)
 }
 
+fn sondaggio(c: &Object) -> Option<Box<Sondaggio>> {
+    let p = ogg(c, "poll").filter(|_| tipo(c) == "messagePoll")?;
+    let genere = ogg(p, "type");
+    let quiz = genere.map(tipo) == Some("pollTypeQuiz");
+    let giuste: Vec<i64> = genere.map(|g| lista(g, "correct_option_ids")).unwrap_or(&[]).iter().filter_map(Value::as_integer).collect();
+    let mut scelte: Vec<Scelta> = lista(p, "options").iter().filter_map(Value::as_object).enumerate().map(|(i, s)| Scelta {
+        posto: i as i64, testo: formattato(s, "text"), voti: n(s, "voter_count"), percento: n(s, "vote_percentage"), mia: b(s, "is_chosen"),
+        giusta: (!giuste.is_empty()).then(|| giuste.contains(&(i as i64))),
+    }).collect();
+    let ordine: Vec<i64> = lista(p, "option_order").iter().filter_map(Value::as_integer).collect();
+    if ordine.len() == scelte.len() { scelte.sort_by_key(|s| ordine.iter().position(|x| *x == s.posto)) }
+    let perche = match ogg(p, "vote_restriction_reason").map(tipo) {
+        None | Some("pollVoteRestrictionReasonClosed") => "",
+        Some("pollVoteRestrictionReasonYetUnsent" | "pollVoteRestrictionReasonScheduled") => tr("il sondaggio non è ancora partito"),
+        Some("pollVoteRestrictionReasonCountryRestricted") => tr("questo sondaggio è riservato ad altri Paesi"),
+        Some("pollVoteRestrictionReasonMembershipRequired") => tr("può votare solo chi è nella chat da più di un giorno"),
+        _ => tr("in questo sondaggio non puoi votare"),
+    };
+    Some(Box::new(Sondaggio { scelte, votanti: n(p, "total_voter_count"), piu: b(p, "allows_multiple_answers"), cambia: b(p, "allows_revoting"), chiuso: b(p, "is_closed"), quiz, anonimo: b(p, "is_anonymous"), perche: perche.into() }))
+}
+
 /// Gli avvisi che Telegram scrive da solo nelle chat: come si dicono di se', e di un altro (dopo il suo nome).
 fn servizio(c: &Object) -> Option<(String, String)> {
-    let v = |io: &str, altri: &str, resto: &str| Some((format!("{io} {resto}"), format!("{altri} {resto}")));
-    let ha = |resto: &str| v("Hai", "ha", resto);
+    let ha = |resto: &str| Some((trf!("Hai {}", resto), trf!("ha {}", resto)));
     match tipo(c) {
-        "messagePinMessage" => ha("fissato un messaggio"),
-        "messageForumTopicCreated" => ha(&format!("creato l'argomento «{}»", t(c, "name"))),
-        "messageForumTopicEdited" => ha("modificato l'argomento"),
-        "messageForumTopicIsClosedToggled" => ha(if b(c, "is_closed") { "chiuso l'argomento" } else { "riaperto l'argomento" }),
-        "messageBasicGroupChatCreate" | "messageSupergroupChatCreate" => ha(&format!("creato «{}»", t(c, "title"))),
-        "messageChatChangeTitle" => ha(&format!("cambiato il nome in «{}»", t(c, "title"))),
-        "messageChatChangePhoto" => ha("cambiato la foto"),
-        "messageChatDeletePhoto" => ha("tolto la foto"),
-        "messageChatSetMessageAutoDeleteTime" => ha("cambiato l'eliminazione automatica dei messaggi"),
-        "messageChatAddMembers" => ha("aggiunto qualcuno al gruppo"),
-        "messageChatDeleteMember" => ha("tolto qualcuno, o lasciato il gruppo"),
-        "messageChatJoinByLink" | "messageChatJoinByRequest" => Some(("Ora fai parte del gruppo".into(), "ora fa parte del gruppo".into())),
-        "messageVideoChatStarted" => ha("avviato una videochat"),
-        "messageScreenshotTaken" => ha("fatto una schermata della chat"),
-        "messageContactRegistered" => Some(("Ora sei su Telegram".into(), "ora è su Telegram".into())),
+        "messagePinMessage" => ha(tr("fissato un messaggio")),
+        "messageForumTopicCreated" => ha(&trf!("creato l'argomento «{}»", t(c, "name"))),
+        "messageForumTopicEdited" => ha(tr("modificato l'argomento")),
+        "messageForumTopicIsClosedToggled" => ha(if b(c, "is_closed") { tr("chiuso l'argomento") } else { tr("riaperto l'argomento") }),
+        "messageBasicGroupChatCreate" | "messageSupergroupChatCreate" => ha(&trf!("creato «{}»", t(c, "title"))),
+        "messageChatChangeTitle" => ha(&trf!("cambiato il nome in «{}»", t(c, "title"))),
+        "messageChatChangePhoto" => ha(tr("cambiato la foto")),
+        "messageChatDeletePhoto" => ha(tr("tolto la foto")),
+        "messageChatSetMessageAutoDeleteTime" => ha(tr("cambiato l'eliminazione automatica dei messaggi")),
+        "messageChatAddMembers" => ha(tr("aggiunto qualcuno al gruppo")),
+        "messageChatDeleteMember" => ha(tr("tolto qualcuno, o lasciato il gruppo")),
+        "messageChatJoinByLink" | "messageChatJoinByRequest" => Some((tr("Ora fai parte del gruppo").into(), tr("ora fa parte del gruppo").into())),
+        "messageVideoChatStarted" => ha(tr("avviato una videochat")),
+        "messageScreenshotTaken" => ha(tr("fatto una schermata della chat")),
+        "messageContactRegistered" => Some((tr("Ora sei su Telegram").into(), tr("ora è su Telegram").into())),
         _ => None,
     }
 }
@@ -223,8 +264,8 @@ impl Messaggio {
         let testo = self.testo.split_whitespace().collect::<Vec<_>>().join(" ");
         match (self.tipo.as_str(), testo.is_empty()) {
             ("testo" | "servizio", _) => testo,
-            (tipo, true) => format!("[{tipo}]"),
-            (tipo, false) => format!("[{tipo}] {testo}"),
+            (tipo, true) => format!("[{}]", tr(tipo)),
+            (tipo, false) => format!("[{}] {testo}", tr(tipo)),
         }
     }
 }
@@ -233,7 +274,7 @@ impl Modello {
     pub fn nome_di(&self, mittente: Option<&Object>) -> String {
         let Some(m) = mittente else { return String::new() };
         match tipo(m) {
-            "messageSenderUser" => self.persone.get(&n(m, "user_id")).map(|p| p.nome.clone()),
+            "messageSenderUser" => self.persone.get(&n(m, "user_id")).map(|p| if p.nome.is_empty() { tr("Account eliminato").into() } else { p.nome.clone() }),
             _ => self.chat.get(&n(m, "chat_id")).map(|c| c.titolo.clone()),
         }.unwrap_or_default()
     }
@@ -253,7 +294,7 @@ impl Modello {
             letto: mio && id <= letti,
             in_invio: stato == "messageSendingStatePending", fallito: stato == "messageSendingStateFailed",
             risponde_a: ogg(o, "reply_to").filter(|r| tipo(r) == "messageReplyToMessage").map(|r| n(r, "message_id")).filter(|i| *i != 0),
-            reazioni, file,
+            reazioni, file, sondaggio: ogg(o, "content").and_then(sondaggio),
         }
     }
 
@@ -312,18 +353,18 @@ impl Modello {
     /// Cio' che sta sotto il nome: «online», quanti membri.
     pub fn sotto(&self, c: &Chat, adesso: i64) -> String {
         match c.genere {
-            Genere::Privata | Genere::Segreta if c.altro == self.servizi[servizio_di(c.id)].io => "i tuoi messaggi salvati".into(),
+            Genere::Privata | Genere::Segreta if c.altro == self.servizi[servizio_di(c.id)].io => tr("i tuoi messaggi salvati").into(),
             Genere::Privata | Genere::Segreta => match self.persone.get(&c.altro) {
                 Some(p) if p.online_fino_a > adesso => "online".into(),
-                Some(p) if p.visto > 0 => format!("ultimo accesso {}", crate::ora::quando(p.visto, adesso)),
+                Some(p) if p.visto > 0 => trf!("ultimo accesso {}", crate::ora::quando(p.visto, adesso)),
                 _ => String::new(),
             },
             Genere::Gruppo | Genere::Canale => match (self.membri.get(&c.altro).copied().unwrap_or(0), c.genere) {
                 (0, _) => String::new(),
-                (1, Genere::Canale) => "1 iscritto".into(),
-                (q, Genere::Canale) => format!("{q} iscritti"),
-                (1, _) => "1 membro".into(),
-                (q, _) => format!("{q} membri"),
+                (1, Genere::Canale) => tr("1 iscritto").into(),
+                (q, Genere::Canale) => trf!("{} iscritti", q),
+                (1, _) => tr("1 membro").into(),
+                (q, _) => trf!("{} membri", q),
             },
         }
     }
@@ -348,8 +389,18 @@ impl Modello {
     fn muta(o: Option<&Object>) -> Option<bool> { o.filter(|s| !b(s, "use_default_mute_for")).map(|s| n(s, "mute_for") > 0) }
 
     fn lasciato(&mut self, gruppo: &Object) {
+        let anonimo = ogg(gruppo, "status").is_some_and(|s| b(s, "is_anonymous") || ogg(s, "rights").is_some_and(|r| b(r, "is_anonymous")));
+        if anonimo { self.anonimi.insert(n(gruppo, "id")); } else { self.anonimi.remove(&n(gruppo, "id")); }
         let fuori = ogg(gruppo, "status").is_some_and(|s| ["chatMemberStatusLeft", "chatMemberStatusBanned"].contains(&tipo(s)) || (tipo(s) == "chatMemberStatusRestricted" && !b(s, "is_member")));
         if fuori { self.lasciati.insert(n(gruppo, "id")); } else { self.lasciati.remove(&n(gruppo, "id")); self.richiesti.remove(&n(gruppo, "id")); }
+    }
+
+    pub fn in_anonimo(&self, c: &Chat) -> bool { c.id < -1_000_000_000_000 && self.anonimi.contains(&c.altro) }
+
+    /// Se qui si puo' mandare un sondaggio: "" no, "si", o "anonimo" dove si sceglie anche se i voti si vedono.
+    pub fn sondaggi(&self, c: &Chat) -> &'static str {
+        if servizio_di(c.id) == WHATSAPP { return "si" }
+        match c.genere { _ if self.da_unirsi(c).is_some() => "", Genere::Gruppo => "anonimo", Genere::Canale => "si", _ => "" }
     }
 
     /// Un gruppo o un canale di Telegram che si legge da fuori: «si» se ci si puo' unire, «chiesto» se si aspetta un si'.
@@ -409,7 +460,6 @@ impl Modello {
             "updateUser" => {
                 let u = ogg(o, "user")?;
                 let nome = format!("{} {}", t(u, "first_name"), t(u, "last_name")).trim().to_string();
-                let nome = if nome.is_empty() { "Account eliminato".into() } else { nome };
                 let p = self.persone.entry(n(u, "id")).or_default();
                 let uguale = p.nome == nome;
                 p.nome = nome;
@@ -496,6 +546,8 @@ impl Modello {
                     }
                 }
             }
+            // dice solo quale sondaggio e' cambiato, non dove: chi guarda una chat la rilegge
+            "updatePoll" => if self.guardata == 0 { return None },
             "updateFile" => {
                 let f = allegato(ogg(o, "file"), "")?;
                 if f.percorso.is_none() && f.percento.is_none() { return None }
@@ -609,6 +661,22 @@ mod prove {
         novita(&mut m, r#"{"@type":"updateForumTopic","chat_id":-9,"forum_topic_id":1,"last_read_inbox_message_id":50,"notification_settings":{"use_default_mute_for":false,"mute_for":9}}"#);
         assert_eq!(ordine(&m), [(1, 0), (2, 0)]);
         assert!(novita(&mut m, arrivato).is_none(), "argomento silenziato");
+    }
+
+    #[test]
+    fn un_sondaggio_e_i_suoi_voti() {
+        let mut m = con_una_chat();
+        let Ok(Value::Object(o)) = json::parse(r#"{"@type":"message","id":12,"chat_id":5,"date":1,"content":{"@type":"messagePoll","poll":{"id":"7","question":{"text":"Quando?"},"options":[{"text":{"text":"Sabato"},"voter_count":1,"vote_percentage":25},{"text":{"text":"Domenica"},"voter_count":3,"vote_percentage":75,"is_chosen":true}],"option_order":[1,0],"total_voter_count":4,"allows_revoting":false,"type":{"@type":"pollTypeQuiz","correct_option_ids":[0]}}}}"#) else { panic!() };
+        let s = m.messaggio(&o).sondaggio.unwrap();
+        assert_eq!(s.scelte.iter().map(|x| (x.posto, x.testo.as_str(), x.voti, x.mia, x.giusta)).collect::<Vec<_>>(), [(1, "Domenica", 3, true, Some(false)), (0, "Sabato", 1, false, Some(true))]);
+        assert!(s.quiz && s.votato() && !s.si_vota());
+        assert!(Sondaggio { cambia: true, ..(*s).clone() }.si_vota() && !Sondaggio { cambia: true, chiuso: true, ..(*s).clone() }.si_vota());
+        let prima = m.revisione;
+        novita(&mut m, r#"{"@type":"updatePoll","poll":{"id":"7"}}"#);
+        assert_eq!(m.revisione, prima);
+        m.guardata = 5;
+        novita(&mut m, r#"{"@type":"updatePoll","poll":{"id":"7"}}"#);
+        assert_eq!(m.revisione, prima + 1);
     }
 
     #[test]

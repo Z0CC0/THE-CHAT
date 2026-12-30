@@ -16,6 +16,8 @@ use windows::core::{s, PCSTR, PCWSTR};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
 
 use crate::json::{self, Object, Value};
+use crate::lingua::{tr, traduci};
+use crate::trf;
 
 type Crea = unsafe extern "C" fn() -> c_int;
 type Manda = unsafe extern "C" fn(c_int, *const c_char);
@@ -52,7 +54,7 @@ pub fn chiedi(tipo: &str) -> Object { Object::new().with("@type", tipo) }
 pub fn tipo(o: &Object) -> &str { o.get("@type").and_then(Value::as_str).unwrap_or("") }
 
 fn in_c(o: Object) -> Result<CString, Errore> {
-    CString::new(json::compact(&o.into())).map_err(|_| Errore { codice: 0, testo: "carattere non valido nella richiesta".into() })
+    CString::new(json::compact(&o.into())).map_err(|_| Errore { codice: 0, testo: tr("carattere non valido nella richiesta").into() })
 }
 
 impl Td {
@@ -63,8 +65,8 @@ impl Td {
         // SAFETY: percorso assoluto terminato da zero; le firme sono quelle di `td_json_client.h`; la libreria non si scarica mai.
         let (crea, manda, ricevi, esegui) = unsafe {
             let m = LoadLibraryExW(PCWSTR(largo.as_ptr()), None, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)
-                .map_err(|e| format!("TDLib non si apre ({}): {}", dll.display(), e.message()))?;
-            let trova = |nome: PCSTR| GetProcAddress(m, nome).ok_or_else(|| "TDLib: manca una funzione".to_string());
+                .map_err(|e| trf!("TDLib non si apre ({}): {}", dll.display(), e.message()))?;
+            let trova = |nome: PCSTR| GetProcAddress(m, nome).ok_or_else(|| tr("TDLib: manca una funzione").to_string());
             (
                 std::mem::transmute::<_, Crea>(trova(s!("td_create_client_id"))?),
                 std::mem::transmute::<_, Manda>(trova(s!("td_send"))?),
@@ -98,8 +100,8 @@ impl Td {
     pub fn accendi_ponte(programma: &Path, novita: impl Fn(Object) + Send + 'static) -> Result<Td, String> {
         const SENZA_FINESTRA: u32 = 0x0800_0000;
         let mut figlio = Command::new(programma).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(SENZA_FINESTRA).spawn()
-            .map_err(|e| format!("il collegamento a WhatsApp non parte ({}): {e}", programma.display()))?;
-        let (ingresso, uscita) = (figlio.stdin.take(), figlio.stdout.take().ok_or("senza uscita")?);
+            .map_err(|e| trf!("il collegamento a WhatsApp non parte ({}): {}", programma.display(), e))?;
+        let (ingresso, uscita) = (figlio.stdin.take(), figlio.stdout.take().ok_or(tr("senza uscita"))?);
         let attese: Attese = Arc::default();
         let del_filo = attese.clone();
         std::thread::Builder::new().name("whatsapp".into()).spawn(move || {
@@ -145,12 +147,12 @@ impl Td {
         self.passa(&testo);
         let Ok(o) = ricevi.recv_timeout(attesa) else {
             self.attese.lock().unwrap().remove(&n);
-            return Err(Errore { codice: 0, testo: format!("{} non ha risposto in tempo", self.nome) });
+            return Err(Errore { codice: 0, testo: trf!("{} non ha risposto in tempo", self.nome) });
         };
         if tipo(&o) == "error" {
             return Err(Errore {
                 codice: o.get("code").and_then(Value::as_integer).unwrap_or(0),
-                testo: o.get("message").and_then(Value::as_str).unwrap_or("errore").into(),
+                testo: traduci(o.get("message").and_then(Value::as_str).unwrap_or("errore")),
             });
         }
         Ok(o)

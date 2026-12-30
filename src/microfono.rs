@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use the_chat::vocale::{self, Scrittore, HZ};
 use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::Win32::Media::Audio::*;
+use the_chat::lingua::tr;
+use the_chat::trf;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED};
 
 /// Come finisce una registrazione.
@@ -16,7 +18,7 @@ pub enum Fine { Tieni, Butta }
 /// Registra in `p` finche' non arriva una `Fine`. `dice`: quanti secondi, e quanto e' forte il suono (da 0 a 1).
 /// Dice se c'e' un vocale da mandare. Se il microfono si stacca a meta', tiene cio' che ha e aspetta.
 pub fn registra(p: &Path, ordini: &mpsc::Receiver<Fine>, mut dice: impl FnMut(f64, f32)) -> Result<bool, String> {
-    let mut s = Scrittore::nuovo(p).map_err(|e| format!("Non riesco a registrare: {e}"))?;
+    let mut s = Scrittore::nuovo(p).map_err(|e| trf!("Non riesco a registrare: {}", e))?;
     let esito = prendi(ordini, &mut |suono| {
         let forte = suono.iter().map(|x| x.unsigned_abs()).max().unwrap_or(0) as f32 / 32768.0;
         s.metti(suono)?;
@@ -33,14 +35,14 @@ pub fn registra(p: &Path, ordini: &mpsc::Receiver<Fine>, mut dice: impl FnMut(f6
     let buono = fine == Fine::Tieni && s.secondi() >= 0.5;
     let chiuso = if buono { s.fine() } else { drop(s); Ok(()) };
     if !buono || chiuso.is_err() { let _ = std::fs::remove_file(p); }
-    chiuso.map(|_| buono).map_err(|e| format!("Non riesco a salvare il vocale: {e}"))
+    chiuso.map(|_| buono).map_err(|e| trf!("Non riesco a salvare il vocale: {}", e))
 }
 
 type Metti<'a> = &'a mut dyn FnMut(&[i16]) -> Result<(), String>;
 
 fn prendi(ordini: &mpsc::Receiver<Fine>, metti: Metti) -> Result<Fine, String> {
     if let Some(w) = std::env::var_os("THECHAT_MICROFONO") { return finto(Path::new(&w), ordini, metti) }
-    if crate::prove::in_prova() { return Err("Non trovo un microfono.".into()) }
+    if crate::prove::in_prova() { return Err(tr("Non trovo un microfono.").into()) }
     // SAFETY: COM si apre e si chiude in questo filo, e i suoi oggetti muoiono dentro `vero`.
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(|e| e.message())?;
@@ -51,21 +53,21 @@ fn prendi(ordini: &mpsc::Receiver<Fine>, metti: Metti) -> Result<Fine, String> {
 }
 
 fn finto(w: &Path, ordini: &mpsc::Receiver<Fine>, metti: Metti) -> Result<Fine, String> {
-    let suono = vocale::campioni(w).ok_or("Non trovo un microfono.")?;
+    let suono = vocale::campioni(w).ok_or(tr("Non trovo un microfono."))?;
     let inizio = Instant::now();
     for (i, x) in suono.chunks(HZ as usize / 50).enumerate() {
         let quando = inizio + Duration::from_millis(20 * i as u64);
         if let Ok(f) = ordini.recv_timeout(quando.saturating_duration_since(Instant::now())) { return Ok(f) }
         metti(x)?;
     }
-    Err("Il microfono si è staccato.".into())
+    Err(tr("Il microfono si è staccato.").into())
 }
 
 unsafe fn vero(ordini: &mpsc::Receiver<Fine>, metti: Metti) -> Result<Fine, String> {
-    let detto = |e: windows::core::Error| if e.code() == E_ACCESSDENIED { "Windows non lascia usare il microfono: si permette da Impostazioni, Privacy e sicurezza, Microfono.".to_string() } else { format!("Il microfono non risponde: {}", e.message()) };
+    let detto = |e: windows::core::Error| if e.code() == E_ACCESSDENIED { tr("Windows non lascia usare il microfono: si permette da Impostazioni, Privacy e sicurezza, Microfono.").to_string() } else { trf!("Il microfono non risponde: {}", e.message()) };
     unsafe {
         let tutti: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(detto)?;
-        let quale = tutti.GetDefaultAudioEndpoint(eCapture, eConsole).map_err(|_| "Non trovo un microfono.")?;
+        let quale = tutti.GetDefaultAudioEndpoint(eCapture, eConsole).map_err(|_| tr("Non trovo un microfono."))?;
         let c: IAudioClient = quale.Activate(CLSCTX_ALL, None).map_err(detto)?;
         let forma = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: HZ, nAvgBytesPerSec: HZ * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
         // mezzo secondo di scorta, e Windows converte nella nostra forma

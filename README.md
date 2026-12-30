@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Windows version" src="https://img.shields.io/badge/Windows%2011-0.1.3-ff1f1f?style=flat-square">
+  <img alt="Windows version" src="https://img.shields.io/badge/Windows%2011-0.1.4-ff1f1f?style=flat-square">
   <img alt="Mac version" src="https://img.shields.io/badge/macOS%2015%2B-0.1.2-000?style=flat-square">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-not%20supported-555?style=flat-square">
   <img alt="license" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-000?style=flat-square">
@@ -37,7 +37,7 @@ I made it for myself, to replace the two official apps on my computer with a sin
 **It is not a copy of WhatsApp or Telegram.** Several features are missing: some I left out to keep it light, others
 because I did not need them. If you need them, the official apps are still the right choice.
 
-The interface is in Italian only, for now.
+The interface is in English; Italian is in the settings **(W)**. On the Mac it is still in Italian only.
 
 ## What it does
 
@@ -50,7 +50,8 @@ It holds for both services and both systems, unless noted. **(W)** means Windows
 | Photos, GIFs, videos and video messages, shown in the app; documents; sending files | Recording video messages |
 | Voice messages and audio, also at 1.5× and 2×; recording voice messages | Anything marked **(W)**, on the Mac |
 | Stickers, also animated, to see and send **(W)**. On WhatsApp: favourites, recent ones and those seen in chats | WhatsApp sticker packs installed on the phone |
-| Emoji panel with search; small, medium or large text **(W)** | Voting in polls: only the question is shown |
+| Emoji panel with search; small, medium or large text **(W)** | Polls in Telegram private chats: Telegram does not allow them |
+| Polls: creating them, voting, changing or retracting the vote **(W)** | Voting on Telegram as an anonymous admin: Telegram does not allow it |
 | Search in chats; starting a chat from your contacts or a phone number, and finding Telegram users, groups and channels **(W)** | Pictures of the people found |
 | Joining public Telegram groups and channels **(W)**; leaving a group, deleting a chat | Joining from an invite link |
 | Links open in the browser; copying even a piece of a message | Locations and contacts: only a note that they are there |
@@ -73,27 +74,39 @@ incomplete; some old photos and videos are no longer available.
     <td align="center"><img src="docs/registra.png" width="420"><br><sub>A voice message being recorded</sub></td>
   </tr>
   <tr>
-    <td align="center" colspan="2"><img src="docs/impostazioni.png" width="420"><br><sub>Settings: what stays on the computer, and what an AI can do from the terminal</sub></td>
+    <td align="center"><img src="docs/sondaggi.png" width="420"><br><sub>Polls, with one or more answers</sub></td>
+    <td align="center"><img src="docs/impostazioni.png" width="420"><br><sub>Settings: language, text size, and what stays on the computer</sub></td>
   </tr>
 </table>
 
-Taken from 0.1.2 on the Mac, with made-up contacts and messages.
+Taken from 0.1.4 on Windows, with made-up contacts and messages.
 
 ## How much it weighs
 
 ### Windows
 
-THE CHAT 0.1.3 measured on 30 December 2026, the other two on 26 December 2026, on the same PC (Windows 11, Ryzen 9 9950X3D,
+**At rest.** THE CHAT 0.1.4 measured on 30 December 2026, the other two on 26 December 2026, on the same PC (Windows 11, Ryzen 9 9950X3D,
 32 GB), with real accounts connected, the windows open and left alone. THE CHAT keeps **both** services connected.
 
-| Windows | THE CHAT 0.1.3 | WhatsApp 2.2646 | Telegram Desktop 7.0.9 |
+| Windows, at rest | THE CHAT 0.1.4 | WhatsApp 2.2646 | Telegram Desktop 7.0.9 |
 |---|---|---|---|
-| Committed memory | **56 MB** | 659 MB | 303 MB |
-| RAM used only by it | **40 MB** | 425 MB | 173 MB |
+| Committed memory | **54 MB** | 659 MB | 303 MB |
+| RAM used only by it | **38 MB** | 425 MB | 173 MB |
 | Video card memory | **0 MB** | 133 MB | 16 MB |
 | Processes | 3 | 7 | **1** |
-| CPU, of one core | 0.7% | **0.6%** | 5.6% |
-| Disk space of the program | **83 MB** | 220 MB | 209 MB |
+| CPU, of one core | **0.2%** | 0.6% | 5.6% |
+| Disk space of the program | **84 MB** | 220 MB | 209 MB |
+
+**In use.** Forty seconds of scrolling a chat of 600 messages and 40 photos, opening four chats and the emoji panel, with made-up
+chats (`python prove/peso.py`). The two official apps were not measured in use.
+
+| Windows, THE CHAT 0.1.4 | Before | In use | Right after |
+|---|---|---|---|
+| Committed memory | 45 MB | up to 68 MB | 49 MB |
+| CPU, of one core | 0.6% | 10% on average | 0.3% |
+| Video card memory | 0 MB | 0 MB | 0 MB |
+
+The two tables cannot be compared: the made-up chats do without the real Telegram library.
 
 How to read it:
 - THE CHAT and Telegram were read for one minute, shortly after start: Telegram's CPU includes its startup work. WhatsApp was
@@ -122,15 +135,15 @@ does not count like Windows: the two tables cannot be compared.
 
 | System | What to download | Version |
 |---|---|---|
-| **Windows** 11 | [`THE-CHAT-0.1.3-installa.exe`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.3), or `-portatile.zip` | 0.1.3 |
+| **Windows** 11 | [`THE-CHAT-0.1.4-installa.exe`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.4), or `-portatile.zip` | 0.1.4 |
 | **macOS** 15 or later, Apple Silicon | [`THE-CHAT-0.1.2-mac.zip`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.2) | 0.1.2 |
 | **Linux**, Macs with an Intel processor | — | Not supported |
 
 ### Windows
 
-- **`THE-CHAT-0.1.3-installa.exe`**: installs it in `%LOCALAPPDATA%\Programs\THE CHAT`, with a shortcut on the desktop and in
+- **`THE-CHAT-0.1.4-installa.exe`**: installs it in `%LOCALAPPDATA%\Programs\THE CHAT`, with a shortcut on the desktop and in
   the Start menu. It does not ask for administrator rights.
-- **`THE-CHAT-0.1.3-portatile.zip`**: extract it wherever you like and open `THE CHAT.exe`.
+- **`THE-CHAT-0.1.4-portatile.zip`**: extract it wherever you like and open `THE CHAT.exe`.
 
 The executables are not signed: Windows may show a warning the first time.
 
@@ -190,6 +203,10 @@ python prove/storia.py               # long history and reactions
 python prove/faccine.py              # the emoji panel
 python prove/cerca.py                # contact search and joining groups
 python prove/figure.py               # stickers, text size and files that are gone
+python prove/sondaggi.py             # polls
+python prove/lingue.py               # every screen in the two languages
+python prove/peso.py                 # memory and CPU, at rest and in use
+python strumenti/schermate.py        # the screenshots of this page
 python strumenti/pacco.py            # installer and zip, in target/pacco
 ```
 
@@ -214,7 +231,7 @@ Telegram goes through [TDLib](https://github.com/tdlib/td), WhatsApp through [wh
 
 [PolyForm Noncommercial 1.0.0 with additional terms](LICENSE): you may use, fork and change it for noncommercial purposes, credit
 to Z0CC0 is required, and it may not be sold. Versions up to 0.1.2 stay under MIT, and so does the code in the
-[`whatsapp`](whatsapp/LICENSE) folder. Each library has its own license: the texts are in `LICENZE-TERZI.txt`, inside the package
+[`whatsapp`](whatsapp/LICENSE) folder. Each library has its own license: the texts are in `THIRD-PARTY-LICENSES.txt`, inside the package
 (on the Mac in `THE CHAT.app/Contents/Resources`). In particular `thechat-whatsapp` contains
 [libsignal](https://github.com/tulir/libsignal-protocol-go), which is GPL-3.0: that executable is distributed under the GPL-3.0.
 

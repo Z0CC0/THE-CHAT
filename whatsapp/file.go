@@ -126,12 +126,8 @@ func estrai(m *waE2E.Message) *Estratto {
 		return di("contatto", "", m.ContactMessage.GetContextInfo())
 	case m.ContactsArrayMessage != nil:
 		return di("contatto", "", m.ContactsArrayMessage.GetContextInfo())
-	case m.PollCreationMessage != nil:
-		return di("sondaggio", m.PollCreationMessage.GetName(), nil)
-	case m.PollCreationMessageV2 != nil:
-		return di("sondaggio", m.PollCreationMessageV2.GetName(), nil)
-	case m.PollCreationMessageV3 != nil:
-		return di("sondaggio", m.PollCreationMessageV3.GetName(), nil)
+	case sondaggio(m) != nil:
+		return di("sondaggio", sondaggio(m).GetName(), sondaggio(m).GetContextInfo())
 	case m.CallLogMesssage != nil:
 		return di("chiamata", "", nil)
 	case m.ViewOnceMessage != nil, m.ViewOnceMessageV2 != nil, m.ViewOnceMessageV2Extension != nil:
@@ -145,7 +141,7 @@ func estrai(m *waE2E.Message) *Estratto {
 	case m.InteractiveMessage != nil:
 		return di("testo", m.InteractiveMessage.GetBody().GetText(), nil)
 	case m.GroupInviteMessage != nil:
-		return di("testo", "Invito al gruppo "+m.GroupInviteMessage.GetGroupName(), nil)
+		return di("testo", parola("Invito al gruppo")+" "+m.GroupInviteMessage.GetGroupName(), nil)
 	case m.EventMessage != nil, m.AlbumMessage != nil && false:
 		return di("altro", "", nil)
 	}

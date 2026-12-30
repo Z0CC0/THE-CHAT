@@ -4,7 +4,7 @@ package main
 
 // WHATSAPP FINTO per le prove: stessa strada delle novita' vere, nessuna rete. Si costruisce con `-tags finta`.
 //   THECHAT_WAFINTA_LOG  file in cui scrive cio' che «manda»      THECHAT_WAFINTA_QR  secondi prima che il codice sia «inquadrato»
-//   THECHAT_WAFINTA_FOTO una foto da usare nei messaggi
+//   THECHAT_WAFINTA_FOTO una foto da usare nei messaggi           THECHAT_WAFINTA_SONDAGGI  mette dei sondaggi in «Gita al lago»
 
 import (
 	"bytes"
@@ -35,6 +35,9 @@ import (
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	"go.mau.fi/whatsmeow/util/gcmutil"
+	"go.mau.fi/whatsmeow/util/hkdfutil"
+	"google.golang.org/protobuf/proto"
 )
 
 type reteFinta struct {
@@ -114,7 +117,23 @@ func (r *reteFinta) web(chat, chi types.JID, id string, fa time.Duration, m *waE
 	return &waHistorySync.HistorySyncMsg{Message: &waWeb.WebMessageInfo{Key: k, Message: m, MessageTimestamp: new(uint64(time.Now().Add(-fa).Unix())), Status: waWeb.WebMessageInfo_READ.Enum()}}
 }
 
-func di(t string) *waE2E.Message { return &waE2E.Message{Conversation: &t} }
+// inglese: con THECHAT_WAFINTA_INGLESE le chat inventate parlano inglese, per le schermate del README.
+var inglese = map[string]string{
+	"Ci vediamo alle 8 in stazione?": "See you at the station at 8?", "Perfetto, ho preso i biglietti": "Perfect, I got the tickets", "Il lago ieri sera": "The lake last night",
+	"Ti mando gli orari": "Here are the times", "Io ci sono": "I'm in", "Chi viene domenica?": "Who's coming on Sunday?", "Domani ti richiamo": "I'll call you back tomorrow",
+	"Buon compleanno!": "Happy birthday!", "Salve, è ancora in vendita?": "Hi, is it still for sale?", "Gita al lago": "Lake trip", "orari.csv": "times.csv",
+	"Chi guida?": "Who drives?", "Io": "Me", "Tu": "You", "Che giorno?": "Which day?", "Sabato": "Saturday", "Domenica": "Sunday", "Lunedì": "Monday",
+	"Cosa porti?": "What will you bring?", "Pane": "Bread", "Vino": "Wine", "Dolce": "Cake", "Si parte?": "Shall we go?", "Sì": "Yes",
+}
+
+func in(t string) string {
+	if x := inglese[t]; x != "" && os.Getenv("THECHAT_WAFINTA_INGLESE") != "" {
+		return x
+	}
+	return t
+}
+
+func di(t string) *waE2E.Message { return &waE2E.Message{Conversation: new(in(t))} }
 
 func disegno(l, h int) []byte {
 	i := image.NewRGBA(image.Rect(0, 0, l, h))
@@ -135,7 +154,7 @@ func (r *reteFinta) fotoMsg(did string) *waE2E.Message {
 	}
 	_, l, h, mini := preparaFoto(b)
 	u, _ := r.Upload(sfondo, b, whatsmeow.MediaImage)
-	return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: &did, Mimetype: new("image/jpeg"), Width: new(uint32(l)), Height: new(uint32(h)), JPEGThumbnail: mini, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileSHA256: u.FileSHA256, FileEncSHA256: u.FileEncSHA256, FileLength: &u.FileLength}}
+	return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: new(in(did)), Mimetype: new("image/jpeg"), Width: new(uint32(l)), Height: new(uint32(h)), JPEGThumbnail: mini, DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileSHA256: u.FileSHA256, FileEncSHA256: u.FileEncSHA256, FileLength: &u.FileLength}}
 }
 
 // racconta: cio' che manda un telefono appena collegato.
@@ -161,10 +180,10 @@ func (r *reteFinta) racconta() {
 			r.web(marta, marta, "M5", 5*time.Minute, di("Ci vediamo alle 8 in stazione?")),
 			r.web(marta, mio, "M4", 9*time.Minute, di("Perfetto, ho preso i biglietti")),
 			r.web(marta, marta, "M3", 10*time.Minute, r.fotoMsg("Il lago ieri sera")),
-			r.web(marta, marta, "M2", 26*time.Hour, &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{FileName: new("orari.csv"), Mimetype: new("text/csv"), DirectPath: &doc.DirectPath, MediaKey: doc.MediaKey, FileSHA256: doc.FileSHA256, FileEncSHA256: doc.FileEncSHA256, FileLength: &doc.FileLength}}),
+			r.web(marta, marta, "M2", 26*time.Hour, &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{FileName: new(in("orari.csv")), Mimetype: new("text/csv"), DirectPath: &doc.DirectPath, MediaKey: doc.MediaKey, FileSHA256: doc.FileSHA256, FileEncSHA256: doc.FileEncSHA256, FileLength: &doc.FileLength}}),
 			r.web(marta, marta, "M1", 27*time.Hour, di("Ti mando gli orari")),
 		}},
-		{ID: new(gita.String()), Name: new("Gita al lago"), Messages: []*waHistorySync.HistorySyncMsg{
+		{ID: new(gita.String()), Name: new(in("Gita al lago")), Messages: []*waHistorySync.HistorySyncMsg{
 			r.web(gita, lucaN, "G3", 30*time.Minute, &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: new("@390000000002 porti tu i panini?"), ContextInfo: &waE2E.ContextInfo{MentionedJID: []string{marta.String()}, StanzaID: new("G2"), Participant: new(marta.String())}}}),
 			r.web(gita, marta, "G2", 40*time.Minute, di("Io ci sono")),
 			r.web(gita, mio, "G1", 50*time.Minute, di("Chi viene domenica?")),
@@ -186,10 +205,57 @@ func (r *reteFinta) racconta() {
 		}
 		r.p.novita(&events.HistorySync{Data: &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_RECENT.Enum(), Conversations: []*waHistorySync.Conversation{{ID: new(nadia.String()), Messages: v}}}})
 	}
+	if os.Getenv("THECHAT_WAFINTA_SONDAGGI") != "" {
+		r.sondaggi()
+	}
 	r.p.novita(&events.OfflineSyncCompleted{})
 	r.p.novita(&events.PushName{JID: luca, NewPushName: "Luca V."})
 	r.p.novita(&events.Message{Info: r.info(marta, marta, "R1"), Message: &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Key: &waCommon.MessageKey{ID: new("M4")}, Text: new("❤️")}}})
 	r.p.novita(&events.Message{Info: r.info(gita, marta, "V1"), IsViewOnce: true, Message: r.fotoMsg("")})
+}
+
+func domanda(t string, quante uint32, scelte ...string) *waE2E.PollCreationMessage {
+	x := &waE2E.PollCreationMessage{Name: new(in(t)), SelectableOptionsCount: &quante}
+	for _, s := range scelte {
+		x.Options = append(x.Options, &waE2E.PollCreationMessage_Option{OptionName: new(in(s))})
+	}
+	return x
+}
+
+var segreto = bytes.Repeat([]byte{7}, 32)
+
+// sondaggi: uno nella storia, coi voti gia' decifrati, e altri dal vivo, coi voti cifrati come quelli veri.
+func (r *reteFinta) sondaggi() {
+	s := r.p.cli.Store.MsgSecrets
+	h := r.web(gita, marta, "P1", 20*time.Minute, &waE2E.Message{PollCreationMessageV3: domanda("Chi guida?", 1, "Io", "Tu")})
+	h.Message.PollUpdates = []*waWeb.PollUpdate{{PollUpdateMessageKey: &waCommon.MessageKey{Participant: new(lucaN.String()), ID: new("P1a")}, Vote: &waE2E.PollVoteMessage{SelectedOptions: whatsmeow.HashPollOptions([]string{in("Tu")})}, SenderTimestampMS: new(int64(1))}}
+	r.p.novita(&events.HistorySync{Data: &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_RECENT.Enum(), Conversations: []*waHistorySync.Conversation{{ID: new(gita.String()), Messages: []*waHistorySync.HistorySyncMsg{h}}}}})
+	chiuso := domanda("Si parte?", 1, "Sì", "No")
+	chiuso.EndTime = new(time.Now().Add(-time.Hour).Unix())
+	for i, m := range []*waE2E.Message{{PollCreationMessageV3: domanda("Che giorno?", 1, "Sabato", "Domenica", "Lunedì")}, {PollCreationMessageV4: &waE2E.FutureProofMessage{Message: &waE2E.Message{PollCreationMessageV3: domanda("Cosa porti?", 0, "Pane", "Vino", "Dolce")}}}, {PollCreationMessage: chiuso}} {
+		id := fmt.Sprint("P", i+2)
+		s.PutMessageSecret(sfondo, gita, marta, id, segreto)
+		r.p.novita(&events.Message{Info: r.info(gita, marta, id), Message: m})
+	}
+	r.voto(luca, "P2", "Sabato")
+	r.voto(luca, "P2", "Domenica") // ha cambiato idea
+	r.voto(marta, "P2", "Domenica")
+	r.voto(marta, "P3", "Pane", "Dolce")
+	r.voto(luca, "P3", "Pane")
+	r.voto(luca, "P3") // l'ha ritirato
+}
+
+// voto: quello di un altro, cifrato con la chiave del sondaggio di Marta.
+func (r *reteFinta) voto(chi types.JID, id string, scelte ...string) {
+	for i := range scelte {
+		scelte[i] = in(scelte[i])
+	}
+	b, _ := proto.Marshal(&waE2E.PollVoteMessage{SelectedOptions: whatsmeow.HashPollOptions(scelte)})
+	chiave := hkdfutil.SHA256(segreto, nil, []byte(id+marta.String()+chi.String()+string(whatsmeow.EncSecretPollVote)), 32)
+	iv := bytes.Repeat([]byte{3}, 12)
+	c, _ := gcmutil.Encrypt(chiave, iv, b, []byte(id+"\x00"+chi.String()))
+	r.p.novita(&events.Message{Info: r.info(gita, chi, r.id()), Message: &waE2E.Message{PollUpdateMessage: &waE2E.PollUpdateMessage{PollCreationMessageKey: &waCommon.MessageKey{RemoteJID: new(gita.String()), Participant: new(marta.String()), ID: &id}, Vote: &waE2E.PollEncValue{EncPayload: c, EncIV: iv}, SenderTimestampMS: new(time.Now().UnixMilli())}}})
+	time.Sleep(2 * time.Millisecond)
 }
 
 func (r *reteFinta) info(chat, chi types.JID, id string) types.MessageInfo {
@@ -209,6 +275,16 @@ func (r *reteFinta) SendMessage(_ context.Context, j types.JID, m *waE2E.Message
 		id = x[0].ID
 	}
 	r.nota("messaggio", j.String(), id, m)
+	if k := m.GetMessageContextInfo().GetMessageSecret(); k != nil { // la tiene whatsmeow, quando manda davvero
+		r.p.cli.Store.MsgSecrets.PutMessageSecret(sfondo, j, mio, id, k)
+	}
+	if m.PollUpdateMessage != nil { // cio' che gli altri leggerebbero
+		if v, e := r.p.cli.DecryptPollVote(sfondo, &events.Message{Info: r.info(j, mio, "voto"), Message: m}); e != nil {
+			r.nota("voto", e.Error())
+		} else {
+			r.nota("voto", m.PollUpdateMessage.GetPollCreationMessageKey().GetID(), impronte(v.GetSelectedOptions()))
+		}
+	}
 	t := estrai(m)
 	if t != nil && strings.Contains(t.testo, "RIFIUTA") {
 		return whatsmeow.SendResponse{}, errors.New("rifiutato dalla prova")
@@ -256,7 +332,9 @@ func (r *reteFinta) SendMessage(_ context.Context, j types.JID, m *waE2E.Message
 				r.p.cli.Store.LIDs.PutLIDMapping(sfondo, ignoto, nadia)
 				r.p.novita(&events.Message{Info: r.info(ignoto, ignoto, r.id()), Message: di("sono Nadia")})
 			default:
-				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: di("eco: " + t.testo)})
+				if os.Getenv("THECHAT_WAFINTA_INGLESE") == "" {
+					r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: di("eco: " + t.testo)})
+				}
 			}
 		}()
 	}
@@ -296,6 +374,9 @@ func (r *reteFinta) DownloadMediaWithPathToFile(ctx context.Context, via string,
 func (r *reteFinta) IsOnWhatsApp(_ context.Context, n []string) ([]types.IsOnWhatsAppResponse, error) {
 	r.nota("numero", n[0])
 	j := pn(strings.TrimPrefix(n[0], "+"))
+	if n[0] == "+390000000005" { // si presenta con l'indirizzo nascosto, come succede adesso
+		return []types.IsOnWhatsAppResponse{{JID: lid("770000000005"), PhoneNumber: j, IsIn: true}}, nil
+	}
 	return []types.IsOnWhatsAppResponse{{JID: j, PhoneNumber: j, IsIn: strings.HasSuffix(n[0], "99")}}, nil
 }
 
@@ -403,7 +484,7 @@ func (r *reteFinta) GetJoinedGroups(context.Context) ([]*types.GroupInfo, error)
 	return []*types.GroupInfo{g}, nil
 }
 func (r *reteFinta) GetGroupInfo(_ context.Context, j types.JID) (*types.GroupInfo, error) {
-	return &types.GroupInfo{JID: j, GroupName: types.GroupName{Name: "Gita al lago"}, ParticipantCount: 3}, nil
+	return &types.GroupInfo{JID: j, GroupName: types.GroupName{Name: in("Gita al lago")}, ParticipantCount: 3}, nil
 }
 func (r *reteFinta) GetProfilePictureInfo(context.Context, types.JID, *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
 	return nil, whatsmeow.ErrProfilePictureNotSet

@@ -10,6 +10,7 @@ PORTA, EXE = "8816", R / "target/release"
 AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"), "THECHAT_WAFINTA_QR": "0.3",
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl"), "THECHAT_MICROFONO": str(T / "microfono.wav"),
        "THECHAT_FINTA_VOCE": str(T / "voce.ogg"), "THECHAT_WAFINTA_VOCE": str(T / "voce.ogg")}
+(T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
 male = []
 
 def ok(cosa, vero, visto=""):

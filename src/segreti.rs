@@ -8,6 +8,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{LocalFree, HLOCAL};
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
 
+use crate::lingua::tr;
 use crate::json::{self, Object, Value};
 
 fn passa(dati: &[u8], cifra: bool) -> io::Result<Vec<u8>> {
@@ -20,7 +21,7 @@ fn passa(dati: &[u8], cifra: bool) -> io::Result<Vec<u8>> {
         } else {
             CryptUnprotectData(&entra, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut esce)
         }
-        .map_err(|_| io::Error::other("Windows non ha aperto i segreti di questo account"))?;
+        .map_err(|_| io::Error::other(tr("Windows non ha aperto i segreti di questo account")))?;
         let fuori = std::slice::from_raw_parts(esce.pbData, esce.cbData as usize).to_vec();
         std::slice::from_raw_parts_mut(esce.pbData, esce.cbData as usize).fill(0);
         LocalFree(Some(HLOCAL(esce.pbData as *mut _)));
@@ -34,10 +35,10 @@ pub fn leggi(file: &Path) -> io::Result<Option<Object>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         altro => altro?,
     };
-    let testo = String::from_utf8(passa(&cifrato, false)?).map_err(|_| io::Error::other("i segreti sono rovinati"))?;
+    let testo = String::from_utf8(passa(&cifrato, false)?).map_err(|_| io::Error::other(tr("i segreti sono rovinati")))?;
     match json::parse(&testo) {
         Ok(Value::Object(o)) => Ok(Some(o)),
-        _ => Err(io::Error::other("i segreti sono rovinati")),
+        _ => Err(io::Error::other(tr("i segreti sono rovinati"))),
     }
 }
 
@@ -50,10 +51,10 @@ pub fn scrivi(file: &Path, segreti: &Object) -> io::Result<()> {
 
 /// `api_id` e `api_hash` come li da' my.telegram.org. L'errore dice cosa manca, mai il valore scritto.
 pub fn controlla_api(id: &str, hash: &str) -> Result<(i64, String), &'static str> {
-    let id = id.trim().parse::<i32>().ok().filter(|n| *n > 0).ok_or("api_id: solo cifre")?;
+    let id = id.trim().parse::<i32>().ok().filter(|n| *n > 0).ok_or(tr("api_id: solo cifre"))?;
     let hash = hash.trim().to_lowercase();
     if hash.len() != 32 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("api_hash: 32 caratteri, solo cifre e lettere da a a f");
+        return Err(tr("api_hash: 32 caratteri, solo cifre e lettere da a a f"));
     }
     Ok((id.into(), hash))
 }

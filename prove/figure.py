@@ -9,6 +9,7 @@ FOTO = pathlib.Path(sys.argv[1]).resolve() if sys.argv[1:] else T
 PORTA, EXE = "8824", R / "target/release"
 AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"), "THECHAT_WAFINTA_QR": "0.3",
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl"), "THECHAT_FINTA_STICKER": str(R / "prove/sticker"), "THECHAT_WAFINTA_STICKER": str(R / "prove/sticker")}
+(T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
 male = []
 
 def ok(cosa, vero, visto=""):
@@ -108,7 +109,7 @@ def giro():
 
     # ---- spenti: una parola al posto dello sticker, e la linguetta non c'e'
     comando("chat.apri", chat="Paolo Finto")
-    finestra("guarda:", 900, foto("nasce"), 1200, foto("accesi"), "clic:220,62", 300, foto("imp"), "clic:1218,197", 500, foto("spento"), "clic:150,254", 900, foto("nasce"), 900, foto("spenti"), FACCINA, 300, foto("nasce"), 300, foto("pan-spenti"))
+    finestra("guarda:", 900, foto("nasce"), 1200, foto("accesi"), "clic:220,62", 300, foto("imp"), "clic:1218,247", 500, foto("spento"), "clic:150,254", 900, foto("nasce"), 900, foto("spenti"), FACCINA, 300, foto("nasce"), 300, foto("pan-spenti"))
     ok("l'interruttore li spegne", json.loads((T / "data/settings.json").read_text("utf-8"))["sticker"] is False)
     ok("al loro posto una parola", all(x.get("percorso") is None and not x.get("file_id") for x in messaggi(P) if x["tipo"] == "sticker"), messaggi(P)[-1])
     comando("settings.cambia", sticker=True)
@@ -116,7 +117,7 @@ def giro():
     # ---- la misura dei testi, dalle impostazioni
     comando("messaggi.invia", chat="Sara Esempio", testo="Una riga con le emoji 😀🎉 e un indirizzo, https://esempio.it/pagina, che va a capo quando il testo diventa grande abbastanza da non starci")
     comando("chat.apri", chat="Sara Esempio")
-    for quale, x in (("piccolo", "1010,137"), ("grande", "1204,137"), ("medio", "1108,157")):
+    for quale, x in (("piccolo", "1010,187"), ("grande", "1204,187"), ("medio", "1108,207")):
         finestra("guarda:", 900, foto("nasce"), "clic:220,62", 300, foto(f"imp0-{quale}"), f"clic:{x}", 500, foto(f"imp-{quale}"), "clic:150,254", 700, foto(f"nasce"), 500, foto(f"testi-{quale}"), "destro:1200,600", 300, foto(f"menu-{quale}"), "esc:", FACCINA, 200, foto("nasce"), 500, foto(f"emoji-{quale}"))
         i = json.loads((T / "data/settings.json").read_text("utf-8")); ok(f"si sceglie {quale}, e resta", i["testi"] == quale, i.get("testi"))
     ok("i testi crescono", len({pezzo(f"testi-{x}", *CHAT).tobytes() for x in ("piccolo", "medio", "grande")}) == 3)

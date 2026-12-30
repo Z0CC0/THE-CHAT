@@ -24,17 +24,17 @@ def licenze():
         if n != "the-chat": v.append((f"{n} {ver[1:]}", p["license"] or "", p["repository"] or "", pathlib.Path(p["manifest_path"]).parent))
     for x in sorted(set(esce("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}", ".", dove=R / "whatsapp").split("\n"))):
         if x and not x.startswith("thechat/"): n, ver, d = x.split("|"); v.append((f"{n} {ver}", "", "https://" + n, pathlib.Path(d)))
-    v += [("TDLib", "BSL-1.0", "https://github.com/tdlib/td", R / "tdlib"), ("Inter", "OFL-1.1", "https://github.com/rsms/inter", R / "ui/caratteri"), ("ThorVG 1.1.2 (disegna gli sticker)", "MIT", "https://github.com/thorvg/thorvg", R / "strumenti/thorvg"), ("Nomi delle emoji (Unicode CLDR)", "Unicode-3.0", "https://github.com/unicode-org/cldr-json", R / "strumenti/unicode"),
-          ("OpenSSL (dentro tdjson.dll)", "Apache-2.0", "https://github.com/openssl/openssl", None), ("zlib (dentro tdjson.dll)", "Zlib", "https://zlib.net", None), ("Skia", "BSD-3-Clause", "https://skia.org", None), ("Runtime di Visual C++ (msvcp140.dll, vcruntime140*.dll)", "Microsoft, ridistribuibile", "https://visualstudio.microsoft.com", None)]
+    v += [("TDLib", "BSL-1.0", "https://github.com/tdlib/td", R / "tdlib"), ("Inter", "OFL-1.1", "https://github.com/rsms/inter", R / "ui/caratteri"), ("ThorVG 1.1.2 (draws the stickers)", "MIT", "https://github.com/thorvg/thorvg", R / "strumenti/thorvg"), ("Emoji names (Unicode CLDR)", "Unicode-3.0", "https://github.com/unicode-org/cldr-json", R / "strumenti/unicode"),
+          ("OpenSSL (inside tdjson.dll)", "Apache-2.0", "https://github.com/openssl/openssl", None), ("zlib (inside tdjson.dll)", "Zlib", "https://zlib.net", None), ("Skia", "BSD-3-Clause", "https://skia.org", None), ("Visual C++ runtime (msvcp140.dll, vcruntime140*.dll)", "Microsoft, redistributable", "https://visualstudio.microsoft.com", None)]
     testi, righe = {}, []
     for nome, sigla, dove, d in v:
         righe.append(f"{nome}  {sigla}  {dove}")
         for f in sorted(d.iterdir()) if d else []:
             if f.is_file() and re.match(r"(?i)(.*-)?(licen[sc]e|copying|copyright|notice|unlicense|ofl)", f.name) and f.stat().st_size < 200_000:
                 testi.setdefault(f.read_text(encoding="utf-8", errors="replace").strip(), []).append(nome)
-    t = ["THE CHAT e' sotto licenza PolyForm Noncommercial 1.0.0 con condizioni aggiuntive (vedi LICENSE); la cartella whatsapp e' sotto MIT. Dentro ci sono anche questi lavori di altri, ognuno con la sua licenza.",
-         "", "thechat-whatsapp.exe contiene go.mau.fi/libsignal, che e' GPL-3.0: quell'eseguibile, nel suo insieme, si distribuisce",
-         "secondo la GPL-3.0. Il suo sorgente completo e' in https://github.com/Z0CC0/THE-CHAT, cartella whatsapp, con le versioni in go.mod.", "", *righe]
+    t = ["THE CHAT is licensed under PolyForm Noncommercial 1.0.0 with additional terms (see LICENSE); the whatsapp folder is under MIT. It also contains the works of others listed here, each under its own license.",
+         "", "thechat-whatsapp.exe contains go.mau.fi/libsignal, which is GPL-3.0: that executable, as a whole, is distributed",
+         "under the GPL-3.0. Its complete source is at https://github.com/Z0CC0/THE-CHAT, folder whatsapp, with the versions in go.mod.", "", *righe]
     for x, chi in testi.items(): t += ["", "=" * 100, ", ".join(sorted(set(chi))), "=" * 100, x]
     return "\n".join(t) + "\n"
 
@@ -52,7 +52,7 @@ vs = esce(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe
 crt = sorted(pathlib.Path(vs, "VC/Redist/MSVC").glob("*/x64/Microsoft.VC*.CRT"))[-1]
 for f in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"): shutil.copy2(crt / f, P / f)   # non tutti i PC li hanno
 for f in ("LICENSE", "README.md", "AGENTS.md", "thechat.cmd", "thechat-engine.cmd"): shutil.copy2(R / f, P / f)
-(P / "LICENZE-TERZI.txt").write_text(licenze(), encoding="utf-8")
+(P / "THIRD-PARTY-LICENSES.txt").write_text(licenze(), encoding="utf-8")
 nome = pathlib.Path(os.environ["USERPROFILE"]).name.encode()
 for f in P.rglob("*"):
     if f.is_file() and re.search(rb"(?i)users[\\/]+" + re.escape(nome) + rb"\b", b := f.read_bytes()): sys.exit(f"{f.name}: c'e' ancora un percorso di questo PC: {re.search(rb'(?i).{0,20}users.' + re.escape(nome) + rb'.{0,60}', b)}")

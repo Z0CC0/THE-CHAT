@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::json::{self, Object, Value};
+use crate::lingua::LINGUE;
 
 pub const SCHEMA: i64 = 1;
 pub const EVENTI_TENUTI: usize = 1000;
@@ -25,13 +26,14 @@ pub const INTERRUTTORI: [(&str, bool, bool, &str); 9] = [
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Impostazioni { interruttori: [bool; INTERRUTTORI.len()], /// Quale di `MISURE`.
-    pub testi: usize }
+    pub testi: usize, /// Quale di `LINGUE`.
+    pub lingua: usize }
 
 /// Quanto sono grandi i testi e le emoji.
 pub const MISURE: [&str; 3] = ["piccolo", "medio", "grande"];
 
 impl Default for Impostazioni {
-    fn default() -> Self { Impostazioni { interruttori: INTERRUTTORI.map(|i| i.1), testi: 1 } }
+    fn default() -> Self { Impostazioni { interruttori: INTERRUTTORI.map(|i| i.1), testi: 1, lingua: 0 } }
 }
 
 impl Impostazioni {
@@ -39,7 +41,7 @@ impl Impostazioni {
     pub fn metti(&mut self, nome: &str, valore: bool) {
         if let Some(i) = INTERRUTTORI.iter().position(|i| i.0 == nome) { self.interruttori[i] = valore }
     }
-    pub fn oggetto(&self) -> Object { INTERRUTTORI.iter().zip(self.interruttori).fold(Object::new().with("testi", MISURE[self.testi]), |o, (i, v)| o.with(i.0, v)) }
+    pub fn oggetto(&self) -> Object { INTERRUTTORI.iter().zip(self.interruttori).fold(Object::new().with("lingua", LINGUE[self.lingua]).with("testi", MISURE[self.testi]), |o, (i, v)| o.with(i.0, v)) }
 }
 
 /// `--data`, poi `THECHAT_DATA`, poi `data/` accanto ai lanciatori.
@@ -71,14 +73,24 @@ pub fn scrivi(p: &Path, testo: &str) -> io::Result<()> {
     std::fs::rename(&t, p)
 }
 
+/// La lingua se le impostazioni non la dicono: fino alla 0.1.3 c'era solo l'italiano, e chi usa gia' l'app la ritrova cosi'.
+fn di_partenza(c: &Path) -> usize { [TESTA, "segreti.bin", "segreti-whatsapp.bin", "events.jsonl", "emoji.json"].iter().any(|f| c.join(f).exists()) as usize }
+
+/// La lingua scelta si scrive al primo avvio: dopo, i dati di un'app nuova sembrerebbero quelli di una vecchia.
+pub fn ferma_lingua(c: &Path) {
+    let detta = leggi_testo(&c.join(TESTA)).and_then(|t| json::parse(&t).ok()).is_some_and(|o| o.as_object().is_some_and(|o| o.get("lingua").is_some()));
+    if let (false, (i, false)) = (detta, leggi_impostazioni(c)) { let _ = scrivi_impostazioni(c, &i); }
+}
+
 /// Le impostazioni, e se il file e' di una versione piu' nuova (allora non si tocca).
 pub fn leggi_impostazioni(c: &Path) -> (Impostazioni, bool) {
-    let mut i = Impostazioni::default();
+    let mut i = Impostazioni { lingua: di_partenza(c), ..Default::default() };
     let Some(Ok(Value::Object(o))) = leggi_testo(&c.join(TESTA)).map(|t| json::parse(&t)) else { return (i, false) };
     let nuovo = match o.get("schema") { None => false, Some(Value::Int(n)) => *n > SCHEMA, Some(Value::Float(f)) => *f > SCHEMA as f64, Some(_) => true };
     if nuovo { return (i, true) }
     for (nome, ..) in INTERRUTTORI { if let Some(Value::Bool(v)) = o.get(nome) { i.metti(nome, *v) } }
     if let Some(m) = o.get("testi").and_then(Value::as_str).and_then(|t| MISURE.iter().position(|m| *m == t)) { i.testi = m }
+    if let Some(l) = o.get("lingua").and_then(Value::as_str).and_then(|t| LINGUE.iter().position(|l| *l == t)) { i.lingua = l }
     (i, false)
 }
 

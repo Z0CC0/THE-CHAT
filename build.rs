@@ -1,5 +1,7 @@
 fn main() {
-    slint_build::compile("ui/principale.slint").unwrap();
+    // i testi di `ui/` scritti con @tr("…") e il loro inglese, dentro il programma: vedi src/lingua.rs
+    let opzioni = slint_build::CompilerConfiguration::new().with_bundled_translations("lingue").with_default_translation_context(slint_build::DefaultTranslationContext::None);
+    slint_build::compile_with_config("ui/principale.slint", opzioni).unwrap();
     thorvg();
     println!("cargo:rerun-if-changed=ui/immagini/icona.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

@@ -1,7 +1,7 @@
 // IL MENU DEL TASTO DESTRO, disegnato da noi: quello di Windows non segue l'aspetto dell'app. E la scelta di a chi inoltrare.
 import { Tema } from "tema.slint";
 import { Stato, VoceChat, Messaggio } from "stato.slint";
-import { Tondo, Campo } from "comuni.slint";
+import { Tondo, Campo, Leva, Tasto } from "comuni.slint";
 import { IconaAvanti, IconaIndietro } from "icone.slint";
 
 /// Un'area che si clicca come prima, e col destro apre il menu.
@@ -89,50 +89,55 @@ export component MenuDestro inherits Rectangle {
                         sopra := TouchArea { mouse-cursor: pointer; clicked => { root.fai("reagisci " + e); } }
                     }
                 }
-                if root.m.mia-reazione: Voce { scritta: "Togli la reazione"; premuta => { root.fai("togli-reazione"); } }
+                if root.m.mia-reazione: Voce { scritta: @tr("Togli la reazione"); premuta => { root.fai("togli-reazione"); } }
+                if root.m.ritira: Voce { scritta: @tr("Ritira il voto"); premuta => { root.fai("ritira"); } }
                 Filo { }
-                Voce { scritta: "Rispondi"; premuta => { root.fai("rispondi"); } }
-                if root.m.inoltrabile: Voce { scritta: "Inoltra…"; premuta => { Stato.menu = ""; Stato.inoltra-cerca(""); Stato.inoltra = root.m.id; } }
-                if root.m.mio && root.m.di-testo: Voce { scritta: "Modifica"; premuta => { root.fai("modifica"); } }
-                Voce { scritta: root.m.fissato ? "Non fissare più" : "Fissa"; premuta => { root.fai(root.m.fissato ? "non-fissare" : "fissa"); } }
-                if Stato.menu-link != "": Voce { scritta: "Copia link"; premuta => { copia.text = Stato.menu-link; copia.select-all(); copia.copy(); Stato.menu = ""; } }
-                if root.m.testo != "": Voce { scritta: "Copia"; premuta => {
+                Voce { scritta: @tr("Rispondi"); premuta => { root.fai("rispondi"); } }
+                if root.m.inoltrabile: Voce { scritta: @tr("Inoltra…"); premuta => { Stato.menu = ""; Stato.inoltra-cerca(""); Stato.inoltra = root.m.id; } }
+                if root.m.mio && root.m.di-testo: Voce { scritta: @tr("Modifica"); premuta => { root.fai("modifica"); } }
+                Voce { scritta: root.m.fissato ? @tr("Non fissare più") : @tr("Fissa"); premuta => { root.fai(root.m.fissato ? "non-fissare" : "fissa"); } }
+                if Stato.menu-link != "": Voce { scritta: @tr("Copia link"); premuta => { copia.text = Stato.menu-link; copia.select-all(); copia.copy(); Stato.menu = ""; } }
+                if root.m.testo != "": Voce { scritta: @tr("Copia"); premuta => {
                     if Stato.menu-scelto { Stato.copia-scelto += 1; } else { copia.text = root.m.testo; copia.select-all(); copia.copy(); }
                     Stato.menu = "";
                 }  }
                 if root.m.file != "": Filo { }
-                if root.m.file != "": Voce { scritta: "Salva con nome…"; premuta => { root.fai("salva"); } }
-                if root.m.file != "": Voce { scritta: "Mostra nella cartella"; premuta => { root.fai("cartella"); } }
-                if root.m.file != "": Voce { scritta: "Apri con Windows"; premuta => { root.fai("apri-fuori"); } }
+                if root.m.file != "": Voce { scritta: @tr("Salva con nome…"); premuta => { root.fai("salva"); } }
+                if root.m.file != "": Voce { scritta: @tr("Mostra nella cartella"); premuta => { root.fai("cartella"); } }
+                if root.m.file != "": Voce { scritta: @tr("Apri con Windows"); premuta => { root.fai("apri-fuori"); } }
                 Filo { }
-                Voce { scritta: "Elimina"; rossa: true; avanti: true; premuta => { root.pagina = "elimina"; } }
+                Voce { scritta: @tr("Elimina"); rossa: true; avanti: true; premuta => { root.pagina = "elimina"; } }
             }
             if Stato.menu == "messaggio" && root.pagina == "elimina": VerticalLayout {
-                Voce { scritta: "Elimina"; indietro: true; premuta => { root.pagina = ""; } }
+                Voce { scritta: @tr("Elimina"); indietro: true; premuta => { root.pagina = ""; } }
                 Filo { }
-                Voce { scritta: "Solo per me"; rossa: true; premuta => { root.fai("elimina"); } }
-                if root.m.per-tutti: Voce { scritta: "Per tutti"; rossa: true; premuta => { root.fai("elimina-per-tutti"); } }
+                Voce { scritta: @tr("Solo per me"); rossa: true; premuta => { root.fai("elimina"); } }
+                if root.m.per-tutti: Voce { scritta: @tr("Per tutti"); rossa: true; premuta => { root.fai("elimina-per-tutti"); } }
+            }
+            if Stato.menu == "piu": VerticalLayout {
+                Voce { scritta: @tr("Foto o file"); premuta => { Stato.menu = ""; Stato.allega(); } }
+                Voce { scritta: @tr("Sondaggio"); premuta => { Stato.menu = ""; Stato.sondaggio-apri(); } }
             }
             if Stato.menu == "chat" && root.pagina == "": VerticalLayout {
-                if root.c.argomento: Voce { scritta: "Segna come letto"; premuta => { root.chat("segna", true); } }
+                if root.c.argomento: Voce { scritta: @tr("Segna come letto"); premuta => { root.chat("segna", true); } }
                 if !root.c.argomento: VerticalLayout {
-                    Voce { scritta: root.c.archiviata ? "Togli dalle archiviate" : "Archivia"; premuta => { root.chat("archivia", !root.c.archiviata); } }
-                    Voce { scritta: root.c.fissata ? "Togli dalla cima" : "Fissa in cima"; premuta => { root.chat("fissa", !root.c.fissata); } }
-                    Voce { scritta: root.c.silenziata ? "Attiva le notifiche" : "Silenzia"; premuta => { root.chat("silenzia", !root.c.silenziata); } }
-                    Voce { scritta: root.c.non-letti > 0 ? "Segna come letta" : "Segna da leggere"; premuta => { root.chat("segna", root.c.non-letti > 0); } }
+                    Voce { scritta: root.c.archiviata ? @tr("Togli dalle archiviate") : @tr("Archivia"); premuta => { root.chat("archivia", !root.c.archiviata); } }
+                    Voce { scritta: root.c.fissata ? @tr("Togli dalla cima") : @tr("Fissa in cima"); premuta => { root.chat("fissa", !root.c.fissata); } }
+                    Voce { scritta: root.c.silenziata ? @tr("Attiva le notifiche") : @tr("Silenzia"); premuta => { root.chat("silenzia", !root.c.silenziata); } }
+                    Voce { scritta: root.c.non-letti > 0 ? @tr("Segna come letta") : @tr("Segna da leggere"); premuta => { root.chat("segna", root.c.non-letti > 0); } }
                     Filo { }
-                    Voce { scritta: root.c.si-lascia ? (root.c.canale ? "Esci dal canale" : "Esci dal gruppo") : "Elimina la chat"; rossa: true; avanti: true; premuta => { root.pagina = "sicuro"; } }
+                    Voce { scritta: root.c.si-lascia ? (root.c.canale ? @tr("Esci dal canale") : @tr("Esci dal gruppo")) : @tr("Elimina la chat"); rossa: true; avanti: true; premuta => { root.pagina = "sicuro"; } }
                 }
             }
             // non si torna indietro: si chiede due volte
             if Stato.menu == "chat" && root.pagina == "sicuro": VerticalLayout {
-                Voce { scritta: "Annulla"; indietro: true; premuta => { root.pagina = ""; } }
+                Voce { scritta: @tr("Annulla"); indietro: true; premuta => { root.pagina = ""; } }
                 VerticalLayout {
                     padding: 11px;
                     padding-top: 3px;
-                    Text { text: root.c.si-lascia ? "Gli altri vedono l'uscita. Per rientrare può servire un invito." : "I messaggi spariscono per te, anche dal telefono. All'altra persona restano."; color: Tema.testo-fioco; font-size: 12px * Tema.k; wrap: word-wrap; }
+                    Text { text: root.c.si-lascia ? @tr("Gli altri vedono l'uscita. Per rientrare può servire un invito.") : @tr("I messaggi spariscono per te, anche dal telefono. All'altra persona restano."); color: Tema.testo-fioco; font-size: 12px * Tema.k; wrap: word-wrap; }
                 }
-                Voce { scritta: root.c.si-lascia ? "Esci da «" + root.c.nome + "»" : "Elimina «" + root.c.nome + "»"; rossa: true; premuta => { root.chat(root.c.si-lascia ? "esci" : "elimina", true); } }
+                Voce { scritta: root.c.si-lascia ? @tr("Esci da «{}»", root.c.nome) : @tr("Elimina «{}»", root.c.nome); rossa: true; premuta => { root.chat(root.c.si-lascia ? "esci" : "elimina", true); } }
             }
         }
     }
@@ -155,8 +160,8 @@ export component Inoltra inherits Rectangle {
             VerticalLayout {
                 padding: 16px;
                 spacing: 12px;
-                Text { text: "INOLTRA A"; color: Tema.testo; font-size: 15px * Tema.k; font-weight: 800; }
-                cerca := Campo { segnaposto: "Cerca"; cambiato(t) => { Stato.inoltra-cerca(t); } init => { self.prendi(); } }
+                Text { text: @tr("INOLTRA A"); color: Tema.testo; font-size: 15px * Tema.k; font-weight: 800; }
+                cerca := Campo { segnaposto: @tr("Cerca"); cambiato(t) => { Stato.inoltra-cerca(t); } init => { self.prendi(); } }
                 Flickable {
                     vertical-stretch: 1;
                     content-height: elenco.preferred-height;
@@ -170,8 +175,62 @@ export component Inoltra inherits Rectangle {
                             Text { x: 56px; width: parent.width - 66px; height: 100%; text: v.nome; color: Tema.testo; font-size: 13px * Tema.k; font-weight: 700; overflow: elide; vertical-alignment: center; }
                             sopra := TouchArea { mouse-cursor: pointer; clicked => { Stato.inoltra-a(v.id); } }
                         }
-                        if Stato.inoltra-chat.length == 0: Text { text: "Nessuna chat"; color: Tema.testo-spento; font-size: 13px * Tema.k; horizontal-alignment: center; }
+                        if Stato.inoltra-chat.length == 0: Text { text: @tr("Nessuna chat"); color: Tema.testo-spento; font-size: 13px * Tema.k; horizontal-alignment: center; }
                     }
+                }
+            }
+        }
+    }
+}
+
+component RigaLeva inherits HorizontalLayout {
+    in property <string> scritta;
+    in property <bool> accesa;
+    callback cambiata(bool);
+    height: 26px * max(1, Tema.k);
+    Text { horizontal-stretch: 1; text: root.scritta; color: Tema.testo; font-size: 13px * Tema.k; vertical-alignment: center; }
+    VerticalLayout { alignment: center; Leva { accesa: root.accesa; cambiata(v) => { root.cambiata(v); } } }
+}
+
+/// Un sondaggio nuovo: la domanda, le scelte (ne compare una vuota finche' non sono dodici), e come si vota.
+export component NuovoSondaggio inherits Rectangle {
+    background: #000000b0;
+    function via() { Stato.sondaggio-aperto = false; }
+    TouchArea { scroll-event(e) => { accept } }
+    Rectangle {
+        width: 400px * max(1, Tema.k);
+        height: min(tutto.preferred-height, root.height - 60px);
+        border-width: 1px;
+        border-color: Tema.filo-scatola;
+        border-radius: Tema.raggio-g;
+        background: #0d0d0f;
+        TouchArea { }
+        FocusScope {
+            capture-key-pressed(t) => { if t.text == Key.Escape { root.via(); return accept; } reject }
+            tutto := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                Text { text: @tr("NUOVO SONDAGGIO"); color: Tema.testo; font-size: 15px * Tema.k; font-weight: 800; }
+                Campo { segnaposto: @tr("Domanda"); cambiato(t) => { Stato.sondaggio-domanda(t); } init => { self.prendi(); } }
+                Flickable {
+                    vertical-stretch: 1;
+                    preferred-height: scelte.preferred-height;
+                    min-height: 88px;
+                    content-height: scelte.preferred-height;
+                    scelte := VerticalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        for s[i] in Stato.sondaggio-scelte: Campo { segnaposto: @tr("Scelta {}", i + 1); cambiato(t) => { Stato.sondaggio-scelta(i, t); } }
+                    }
+                }
+                RigaLeva { scritta: @tr("Più risposte"); accesa: Stato.sondaggio-piu; cambiata(v) => { Stato.sondaggio-piu = v; } }
+                if Stato.sondaggi == "anonimo": RigaLeva { scritta: @tr("Voto anonimo"); accesa: Stato.sondaggio-anonimo; cambiata(v) => { Stato.sondaggio-anonimo = v; } }
+                if Stato.avviso != "": Text { text: Stato.avviso; color: Tema.rosso-errore; font-size: 12.5px * Tema.k; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    Tasto { scritta: @tr("ANNULLA"); principale: false; premuto => { root.via(); } }
+                    Tasto { scritta: @tr("INVIA"); fermo: !Stato.sondaggio-pronto; premuto => { Stato.sondaggio-crea(); } }
                 }
             }
         }

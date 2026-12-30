@@ -108,6 +108,8 @@ func (p *Ponte) parametri(o O) error {
 	if p.db != nil {
 		return nil
 	}
+	nuove := ogg(o, "parole")
+	parole.Store(&nuove)
 	chiave, e := esadecimale(txt(o, "database_encryption_key"))
 	if e != nil {
 		return e
@@ -234,6 +236,7 @@ func (p *Ponte) novita(ev any) {
 	if p.cli == nil {
 		return // appena chiuso
 	}
+	var voto *waE2E.PollVoteMessage
 	switch e := ev.(type) { // cio' che chiede la rete, o aspetta: fuori dal lucchetto
 	case *events.MediaRetry:
 		p.mu.Lock()
@@ -270,6 +273,8 @@ func (p *Ponte) novita(ev any) {
 			if r, x := p.cli.DecryptReaction(sfondo, e); x == nil {
 				e.Message = &waE2E.Message{ReactionMessage: r}
 			}
+		} else if e.Message.GetPollUpdateMessage() != nil {
+			voto, _ = p.cli.DecryptPollVote(sfondo, e) // senza la chiave del sondaggio il voto non si legge
 		}
 	case *events.Connected:
 		manda("updateConnectionState", O{"state": O{"@type": "connectionStateReady"}})
@@ -292,7 +297,11 @@ func (p *Ponte) novita(ev any) {
 	case *events.OfflineSyncCompleted:
 		p.recuperato = true
 	case *events.Message:
-		p.arriva(e)
+		if voto != nil {
+			p.arrivaVoto(e, voto)
+		} else {
+			p.arriva(e)
+		}
 	case *events.UndecryptableMessage:
 		if e.IsUnavailable && e.UnavailableType == events.UnavailableTypeViewOnce {
 			p.registra(&events.Message{Info: e.Info, IsViewOnce: true}, true)
@@ -456,7 +465,7 @@ func (p *Ponte) apriChat(j types.JID, alt types.JID) *Chat {
 	if c == nil {
 		c = &Chat{ID: id, JID: j, Gruppo: j.Server == types.GroupServer}
 		if c.Gruppo {
-			c.Titolo = "Gruppo"
+			c.Titolo = parola("Gruppo")
 			go p.unGruppo(j)
 		} else {
 			c.Titolo = p.nome(id)
@@ -976,6 +985,18 @@ func (p *Ponte) diStoria(c *Chat, w *waWeb.WebMessageInfo) {
 			}
 		}
 		p.reagisce(c, m.WID, chi, r.GetText())
+	}
+	for _, u := range w.GetPollUpdates() { // i voti di prima, che il telefono manda gia' decifrati
+		chi, k := p.io, u.GetPollUpdateMessageKey()
+		if !k.GetFromMe() {
+			chi = c.ID
+			if j, e := types.ParseJID(k.GetParticipant()); e == nil && !j.IsEmpty() {
+				chi = p.idDi(j)
+			}
+		}
+		if u.GetVote() != nil {
+			p.votato(c, m.WID, chi, u.GetVote().GetSelectedOptions(), u.GetSenderTimestampMS())
+		}
 	}
 }
 

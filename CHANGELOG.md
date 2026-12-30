@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.4 — Unreleased
+
+### Added
+- The app is now in English. Italian is complete and can be chosen in the settings; anyone already using the app keeps Italian.
+- Emoji can be searched by their English names.
+- Polls on Telegram and WhatsApp: creating them, voting, changing or retracting the vote.
+- On Telegram, search has two separate buttons: your contacts, or the whole of Telegram.
+- Commands `messaggi.sondaggio` and `messaggi.vota`; `lingua` in `settings.cambia`.
+
+### Changed
+- When Telegram refuses a vote or a reaction, the app says why in plain words.
+
+### Fixed
+- Telegram contacts can also be found by number.
+- A chat opened from the search or from a notification could fail to appear.
+- Reading further up, older messages no longer disappear when new ones arrive.
+
 ## 0.1.3 — 2026-12-30 (Windows)
 
 The Mac stays at 0.1.2 for now.

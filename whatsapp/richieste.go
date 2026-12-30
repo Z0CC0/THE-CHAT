@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -196,6 +197,15 @@ func (p *Ponte) esegui(o O) (O, error) {
 		if txt(o, "name") == "online" {
 			p.presenza(si(ogg(o, "value"), "value") && p.guardata != 0)
 		}
+		if nuove := ogg(o, "value"); txt(o, "name") == "parole" { // cambiata la lingua
+			prima := parola("numero nascosto")
+			parole.Store(&nuove)
+			for id, n := range p.nomi {
+				if n == prima {
+					p.rinomina(id)
+				}
+			}
+		}
 		return nil, nil
 	case "setChatDraftMessage": // WhatsApp non ha bozze fra dispositivi: resta su questo PC
 		c.Bozza = txt(ogg(ogg(ogg(o, "draft_message"), "content"), "text"), "text")
@@ -369,6 +379,31 @@ func (p *Ponte) esegui(o O) (O, error) {
 		manda("updateMessageInteractionInfo", O{"chat_id": c.ID, "message_id": m.ID})
 		p.mu.Unlock()
 		return nil, nil
+	case "setPollAnswer":
+		m := p.messaggio(c.ID, num(o, "message_id"))
+		if m == nil {
+			return nil, Guasto{404, "il messaggio non c'è"}
+		}
+		i, scelti, e := p.vota(c, m, numeri(o, "option_ids"))
+		if e != nil {
+			return nil, e
+		}
+		r, j := p.rete, c.JID
+		fuori()
+		x, e := p.cli.BuildPollVote(sfondo, i, scelti)
+		if errors.Is(e, whatsmeow.ErrOriginalMessageSecretNotFound) {
+			return nil, Guasto{400, "di questo sondaggio manca la chiave: si vota solo dal telefono"}
+		} else if e != nil {
+			return nil, e
+		}
+		if _, e := r.SendMessage(sfondo, j, x); e != nil {
+			return nil, e
+		}
+		p.mu.Lock()
+		p.votato(c, m.WID, p.io, whatsmeow.HashPollOptions(scelti), x.GetPollUpdateMessage().GetSenderTimestampMS())
+		p.mostraVoti(c, m.WID)
+		p.mu.Unlock()
+		return nil, nil
 	case "deleteMessages":
 		var v []*Msg
 		for _, id := range numeri(o, "message_ids") {
@@ -505,6 +540,9 @@ func (p *Ponte) manda(o O) (O, error) {
 		f.ID, f.Chat, f.WID, f.Percorso, m.Tipo = 0, c.ID, m.WID, "", "sticker"
 		p.salvaFile(f)
 		m.File = f.ID
+	} else if tipo(in) == "inputMessagePoll" {
+		m.Tipo, m.Testo = "sondaggio", txt(ogg(in, "question"), "text")
+		pronto = p.nuovoSondaggio(in)
 	} else if tipo(in) != "inputMessageText" {
 		m.Testo = txt(ogg(in, "caption"), "text")
 		for _, k := range []string{"photo", "document", "animation"} {
@@ -563,7 +601,9 @@ func (p *Ponte) manda(o O) (O, error) {
 		m.Crudo = citabile(&waE2E.Message{Conversation: &m.Testo})
 	}
 	if pronto != nil {
-		if s := pronto.StickerMessage; s != nil {
+		if s := pronto.PollCreationMessage; s != nil {
+			s.ContextInfo = cx
+		} else if s := pronto.StickerMessage; s != nil {
 			s.ContextInfo = cx
 		} else {
 			pronto.LottieStickerMessage.Message.StickerMessage.ContextInfo = cx

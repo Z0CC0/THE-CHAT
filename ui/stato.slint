@@ -31,6 +31,16 @@ export struct VoceSticker { emoji: string, foto: image }
 /// Un pezzo di riga occupato da un link.
 export struct Tratto { x: length, y: length, largo: length, link: string }
 
+/// Una scelta di un sondaggio.
+export struct Scelta {
+    testo: string,
+    voti: string,         // «3 · 60%»; vuoto se i conti non si sanno ancora
+    parte: float,         // quanta riga riempie la barra, da 0 a 1
+    presa: bool,          // e' la mia, o quella che sto per votare
+    giusta: bool,         // solo nei quiz, dopo il voto
+    sbagliata: bool,
+}
+
 export struct Messaggio {
     id: string,
     giorno: string,       // sopra il primo messaggio di ogni giorno
@@ -59,6 +69,13 @@ export struct Messaggio {
     fissato: bool,
     per-tutti: bool,      // si puo' provare a eliminarlo anche per gli altri
     inoltrabile: bool,
+    sondaggio: bool,      // `testo` e' la domanda
+    scelte: [Scelta],
+    piu-scelte: bool,     // se ne possono prendere piu' d'una: si conferma con «Vota»
+    si-vota: bool,
+    ritira: bool,         // c'e' un voto, e si puo' togliere
+    da-votare: bool,      // le scelte prese non sono ancora quelle votate
+    sotto-voto: string,   // che sondaggio e', e quanti hanno votato
 }
 
 export global Stato {
@@ -119,6 +136,8 @@ export global Stato {
     callback sticker-manda(int);
     in property <string> testi: "medio";             // piccolo | medio | grande
     callback testi-cambia(string);
+    in property <string> lingua;                     // en | it
+    callback lingua-cambia(string);
     // il pannello delle emoji
     in property <bool> emoji-aperta;
     in-out property <string> emoji-cercata;
@@ -137,16 +156,29 @@ export global Stato {
     in property <string> aperta-nome;
     in property <string> aperta-iniziali;
     in property <string> aperta-sotto;
+    in property <string> sondaggi;                   // se qui si mandano: "" no, "si", "anonimo" (si sceglie se i voti si vedono)
+    // il sondaggio che si sta creando
+    in-out property <bool> sondaggio-aperto;
+    in property <[string]> sondaggio-scelte;
+    in property <bool> sondaggio-pronto;
+    in-out property <bool> sondaggio-piu;
+    in-out property <bool> sondaggio-anonimo: true;
+    callback sondaggio-apri();
+    callback sondaggio-domanda(string);
+    callback sondaggio-scelta(int, string);
+    callback sondaggio-crea();
     in property <string> unisciti;                   // letta da fuori: "si" ci si puo' unire, "chiesto" si aspetta un si'
     callback unisciti-via();
     in property <bool> aperta-ha-foto;
     in property <image> aperta-foto;
     in property <[Messaggio]> messaggi;
+    in-out property <bool> attaccata: true;          // la chat e' in fondo, e ci resta
     in property <bool> altri-vecchi;                 // ce ne sono di piu' vecchi da chiedere
     in-out property <string> cercato;
     in-out property <string> bozza;
     // sopra la casella: cosa si sta facendo («Rispondi a…», «Modifica», un file)
     in property <string> sopra-casella;
+    in property <bool> sopra-modifica;
     in property <bool> sopra-ha-foto;
     in property <image> sopra-foto;
     // la gif che gira: il suo messaggio, e il quadro da mostrare
@@ -216,6 +248,11 @@ export global Stato {
     callback cerca(string);
     in property <[VoceTrovata]> trovati;
     callback apri-trovato(string);
+    in property <bool> cerca-modi;                   // si sceglie dove cercare: la rubrica o Telegram
+    in property <int> cerca-modo;                    // 0 la rubrica, 1 Telegram
+    callback cerca-in(int);
+    in property <string> cerca-detto;
+    callback cerca-via();
     callback invia(string);
     callback chiudi();
     callback su-chat(string, string, bool);          // chat, cosa, valore

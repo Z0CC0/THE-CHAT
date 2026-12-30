@@ -79,6 +79,8 @@ pub fn gesti(ui: &Principale, gesti: &str) {
                 }
                 ("misura", [x, y]) => f.set_size(slint::PhysicalSize::new(*x as u32, *y as u32)),
                 ("foto", _) => if let Err(e) = foto(&ui, &cosa) { eprintln!("foto: {e}") },
+                // su un altro desktop di Windows, per misurare quanto pesa disegnare: vedi prove/peso.py
+                ("mostra", _) => { let _ = ui.show(); }
                 ("esci", _) => crate::chiudi(),
                 _ => eprintln!("gesto non capito: {tipo}:{cosa}"),
             }

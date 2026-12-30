@@ -24,7 +24,7 @@ component LeEmoji inherits VerticalLayout {
     spacing: 8px;
     init => { cerca.prendi(); }
     cerca := Campo {
-        segnaposto: "Cerca un'emoji";
+        segnaposto: @tr("Cerca un'emoji");
         testo <=> Stato.emoji-cercata;
         cambiato(t) => { Stato.emoji-cerca(t); righe.content-y = 0px; }
         inviato => { if Stato.emoji-cercata != "" && Stato.emoji-righe.length > 0 { root.scelta(Stato.emoji-righe[0].emoji[0].segno); } }
@@ -66,7 +66,7 @@ component LeEmoji inherits VerticalLayout {
             }
         }
     }
-    Text { height: 16px * Tema.k; text: Stato.emoji-righe.length == 0 ? "Nessuna emoji con questo nome" : root.nome; color: Tema.testo-fioco; font-size: 12px * Tema.k; overflow: elide; vertical-alignment: center; }
+    Text { height: 16px * Tema.k; text: Stato.emoji-righe.length == 0 ? @tr("Nessuna emoji con questo nome") : root.nome; color: Tema.testo-fioco; font-size: 12px * Tema.k; overflow: elide; vertical-alignment: center; }
 }
 
 component Scheda inherits Rectangle {
@@ -151,7 +151,7 @@ export component PannelloEmoji inherits Rectangle {
                 spacing: 4px;
                 alignment: start;
                 Scheda { scritta: "Emoji"; accesa: !Stato.sticker-aperti; premuta => { if Stato.sticker-aperti { Stato.sticker-aperti = false; Stato.emoji-apri(); } } }
-                if Stato.con-sticker: Scheda { scritta: "Sticker"; accesa: Stato.sticker-aperti; premuta => { if !Stato.sticker-aperti { root.alla-casella(); Stato.sticker-aperti = true; Stato.emoji-apri(); } } }
+                if Stato.con-sticker: Scheda { scritta: @tr("Sticker"); accesa: Stato.sticker-aperti; premuta => { if !Stato.sticker-aperti { root.alla-casella(); Stato.sticker-aperti = true; Stato.emoji-apri(); } } }
             }
             if !Stato.sticker-aperti: LeEmoji { vertical-stretch: 1; scelta(e) => { root.scelta(e); } }
             if Stato.sticker-aperti: GliSticker { vertical-stretch: 1; scelto(i) => { root.sticker(i); } }

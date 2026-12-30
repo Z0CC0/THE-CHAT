@@ -1,6 +1,6 @@
 """LA PROVA DELLA STORIA LUNGA E DELLE REAZIONI: la finestra vera, mai mostrata, col Telegram finto. Niente rete, niente account.
    python prove/storia.py [cartella per le foto]      serve `sh strumenti/costruisci.sh finta`, il Telegram finto che costruisce prove/prova.py, e Pillow."""
-import http.client, json, os, pathlib, shutil, subprocess, sys, tempfile, time
+import http.client, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time
 from PIL import Image
 
 R = pathlib.Path(__file__).resolve().parent.parent
@@ -9,6 +9,7 @@ FOTO = pathlib.Path(sys.argv[1]).resolve() if sys.argv[1:] else T
 PORTA, EXE = "8819", R / "target/release"
 AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"), "THECHAT_WAFINTA_QR": "0.3", "THECHAT_FINTA_GUASTO": "1", "THECHAT_FINTA_LENTA": "70",
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl")}
+(T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
 male = []
 
 def ok(cosa, vero, visto=""):
@@ -79,6 +80,19 @@ def giro():
     r = prova("messaggi.reagisci", chat="Paolo Finto", messaggio=u, reazione="🦄"); ok("una non permessa si rifiuta, dicendo quali", not r["ok"] and "👍" in r["error"], r)
     v = finestra("clic:150,254", 1200, foto("nasce"), "destro:1130,637", 500, "dove:spente", foto("spente"))
     ok("dove non si puo', il menu dice perche'", v["spente"]["reazioni"] == [] and "permesso" in v["spente"]["perche"], v["spente"])
+
+    # ---- si legge piu' su, e intanto ne arrivano: niente si muove e niente sparisce
+    def arrivano():
+        time.sleep(3.5)
+        for i in range(12): comando("messaggi.invia", chat="Gruppo Prova", testo=f"Arrivata {i}")
+    f = threading.Thread(target=arrivano); f.start()
+    v = finestra("clic:150,254", 1000, foto("nasce"), "rotella:760,400,350", 400, foto("leggo"), "dove:leggo", 4200, foto("nasce"), 300, foto("arrivati"), "dove:arrivati"); f.join()
+    ok("chi legge piu' su non perde i messaggi vecchi quando ne arrivano", v["arrivati"]["ultimo"] == "Arrivata 11" and v["arrivati"]["primo"] == v["leggo"]["primo"], (v["leggo"], v["arrivati"]))
+    ok("e cio' che legge resta fermo", messaggi("leggo") == messaggi("arrivati"))
+
+    # ---- una bozza si continua dalla fine
+    comando("messaggi.bozza", chat="Marta Prova", testo="Ciao Mar"); finestra("clic:150,431", 1200, "tasti:ta", 500)
+    ok("una bozza si continua dalla fine", chat("Marta Prova")["bozza"] == "Ciao Marta", chat("Marta Prova")["bozza"])
 
     # ---- WhatsApp: la stessa strada
     assert http_("/accesso", {"passo": "qr"})["ok"]

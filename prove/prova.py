@@ -10,6 +10,7 @@ EXE = R / "target/release"
 AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"),
        "THECHAT_FINTA_LOG": str(T / "richieste.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl"),
        "THECHAT_FINTA_DOC": str(T / "gita.pdf"), "THECHAT_FINTA_GIF": str(T / "gatto.mp4"), "THECHAT_FINTA_MARE": str(T / "mare.jpg")}
+(T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
 male = []
 
 def ok(cosa, vero, visto=""):

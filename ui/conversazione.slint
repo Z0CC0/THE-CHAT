@@ -6,6 +6,49 @@ import { Tasto, Tondo, Detto } from "comuni.slint";
 import { Tocco } from "menu.slint";
 import { Spunta, Spunte, IconaPiu, IconaIndietro, IconaAvanti, IconaChiudi, IconaCorri, IconaPausa, IconaSuono, IconaMicrofono, IconaCestino, IconaGiu, IconaFaccina } from "icone.slint";
 
+/// UN SONDAGGIO: ogni scelta e' una riga da premere, con la barra di quanti l'hanno presa.
+component Voto inherits VerticalLayout {
+    in property <Messaggio> m;
+    callback destro(length, length);
+    padding-top: 8px;
+    spacing: 6px;
+    for s[i] in root.m.scelte: Rectangle {
+        property <color> tinta: s.giusta ? Tema.verde : s.sbagliata ? Tema.rosso-errore : Tema.rosso;
+        border-radius: Tema.raggio;
+        clip: true;
+        background: sopra.has-hover && root.m.si-vota ? Tema.velo-14 : Tema.velo-07;
+        Rectangle { x: 0px; y: 0px; width: parent.width * clamp(s.parte, 0, 1); height: 100%; background: s.presa || s.giusta ? tinta.with-alpha(0.32) : Tema.velo-10; animate width { duration: Tema.durata; } }
+        HorizontalLayout {
+            padding: 9px;
+            spacing: 9px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    border-radius: root.m.piu-scelte ? 4px : 8px;
+                    border-width: s.presa || s.giusta ? 0px : 1px;
+                    border-color: Tema.testo-fioco;
+                    background: s.presa || s.giusta ? tinta : transparent;
+                    if s.giusta || (s.presa && !s.sbagliata): Spunta { misura: 12px; colore: Tema.bianco; }
+                    if s.sbagliata: IconaChiudi { misura: 11px; colore: Tema.bianco; }
+                }
+            }
+            Text { horizontal-stretch: 1; text: s.testo; color: Tema.testo; font-size: 13px * Tema.k; wrap: word-wrap; vertical-alignment: center; }
+            if s.voti != "": Text { text: s.voti; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px * Tema.k; font-weight: 600; vertical-alignment: center; }
+        }
+        sopra := Tocco { mouse-cursor: root.m.si-vota ? pointer : default; clicked => { Stato.su-messaggio(root.m.id, "scegli " + i); } destro(x, y) => { root.destro(x, y); } }
+        accessible-role: button;
+        accessible-label: s.testo;
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        min-height: 18px;
+        Text { horizontal-stretch: 1; text: root.m.sotto-voto; color: Tema.testo-fioco; font-size: 12px * Tema.k; wrap: word-wrap; vertical-alignment: center; }
+        if root.m.da-votare: Tasto { height: 32px * max(1, Tema.k); scritta: @tr("Vota"); premuto => { Stato.su-messaggio(root.m.id, "vota"); } }
+    }
+}
+
 component Fumetto inherits VerticalLayout {
     in property <Messaggio> m;
     in property <length> largo;       // quanto spazio c'e'
@@ -20,7 +63,7 @@ component Fumetto inherits VerticalLayout {
                 property <length> foto-larga: root.m.si-vede ? min(320px, root.largo * 0.6 - 28px, 360px / max(0.1, root.m.rapporto)) : 0px;
                 property <length> sticker-lato: 168px;
                 property <bool> scheda: root.m.file != "" && !root.m.si-vede && !root.m.ascolta;
-                width: min(root.largo * 0.6, max(root.m.si-vede ? 0px : testo.preferred-width + self.coda, autore.preferred-width, min(risposta.preferred-width + 10px, 320px), root.m.sticker >= 0 ? sticker-lato * min(1, 1 / max(0.1, root.m.rapporto)) : 0px, self.scheda ? max(nome-file.preferred-width, peso.preferred-width) + 52px : 0px, reazioni.preferred-width, root.m.ascolta ? 280px : 0px, self.foto-larga) + 28px);
+                width: min(root.largo * 0.6, max(root.m.si-vede ? 0px : testo.preferred-width + self.coda, autore.preferred-width, min(risposta.preferred-width + 10px, 320px), root.m.sticker >= 0 ? sticker-lato * min(1, 1 / max(0.1, root.m.rapporto)) : 0px, self.scheda ? max(nome-file.preferred-width, peso.preferred-width) + 52px : 0px, reazioni.preferred-width, root.m.ascolta ? 280px : 0px, root.m.sondaggio ? 320px : 0px, self.foto-larga) + 28px);
                 border-width: 1px;
                 border-radius: Tema.raggio-m;
                 border-color: Stato.vai == root.m.id ? Tema.filo : root.m.sticker >= 0 && root.m.stato != 4 ? transparent : root.m.stato == 4 ? Tema.rosso-errore : root.m.mio ? transparent : Tema.filo-pillola;
@@ -99,7 +142,7 @@ component Fumetto inherits VerticalLayout {
                             if !(suona && Stato.suona-corre): IconaCorri { colore: Tema.bianco; misura: 20px; }
                             su := Tocco { mouse-cursor: pointer; clicked => { Stato.su-messaggio(root.m.id, "apri"); } destro(x, y) => { root.menu(x, y); } }
                             accessible-role: button;
-                            accessible-label: suona && Stato.suona-corre ? "Pausa" : "Ascolta";
+                            accessible-label: suona && Stato.suona-corre ? @tr("Pausa") : @tr("Ascolta");
                         }
                         Text { x: 52px; y: 2px; width: parent.width - 52px - 40px; text: root.m.file; color: Tema.testo; font-size: 13px * Tema.k; font-weight: 700; overflow: elide; }
                         if suona: Text {
@@ -166,6 +209,7 @@ component Fumetto inherits VerticalLayout {
                             wrap: word-wrap;
                             color: Tema.testo;
                             font-size: 14px * Tema.k;
+                            font-weight: root.m.sondaggio ? 700 : 500;
                             text-cursor-width: 0px;
                             selection-background-color: #ffffff55;
                             selection-foreground-color: Tema.testo;
@@ -228,6 +272,7 @@ component Fumetto inherits VerticalLayout {
                             }
                         }
                     }
+                    if root.m.sondaggio: Voto { m: root.m; destro(x, y) => { root.menu(x, y); } }
                     reazioni := Text { visible: root.m.reazioni != ""; height: root.m.reazioni != "" ? 22px : 0px; text: root.m.reazioni; color: Tema.testo-fioco; font-size: 12px * Tema.k; vertical-alignment: bottom; }
                 }
         }
@@ -287,7 +332,7 @@ export component Visore inherits Rectangle {
         padding-left: 64px;
         padding-right: 64px;
         spacing: 10px;
-        VerticalLayout { alignment: center; corri := TastoVisore { detto: Stato.visore-corre ? "Pausa" : "Riprendi"; premuto => { Stato.visore-pausa(); }
+        VerticalLayout { alignment: center; corri := TastoVisore { detto: Stato.visore-corre ? @tr("Pausa") : @tr("Riprendi"); premuto => { Stato.visore-pausa(); }
             if Stato.visore-corre: IconaPausa { colore: corri.colore; misura: 20px; }
             if !Stato.visore-corre: IconaCorri { colore: corri.colore; misura: 20px; }
         } }
@@ -303,7 +348,7 @@ export component Visore inherits Rectangle {
             }
         }
         Text { text: Stato.visore-tempo; min-width: 84px; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px * Tema.k; vertical-alignment: center; horizontal-alignment: right; }
-        VerticalLayout { alignment: center; suono := TastoVisore { detto: Stato.visore-muto ? "Riaccendi il suono" : "Togli il suono"; premuto => { Stato.visore-muto = !Stato.visore-muto; Stato.visore-suono(Stato.visore-muto); } IconaSuono { muto: Stato.visore-muto; colore: suono.colore; misura: 20px; } } }
+        VerticalLayout { alignment: center; suono := TastoVisore { detto: Stato.visore-muto ? @tr("Riaccendi il suono") : @tr("Togli il suono"); premuto => { Stato.visore-muto = !Stato.visore-muto; Stato.visore-suono(Stato.visore-muto); } IconaSuono { muto: Stato.visore-muto; colore: suono.colore; misura: 20px; } } }
     }
     HorizontalLayout {
         y: 0px;
@@ -312,7 +357,7 @@ export component Visore inherits Rectangle {
         padding-right: 13px;
         spacing: 8px;
         Text { horizontal-stretch: 1; text: Stato.visore-detto; color: Tema.testo-fioco; font-size: 13px * Tema.k; overflow: elide; vertical-alignment: center; }
-        for v in [{ s: "Apri fuori", c: "apri-fuori" }, { s: "Salva…", c: "salva" }]: VerticalLayout {
+        for v in [{ s: @tr("Apri fuori"), c: "apri-fuori" }, { s: @tr("Salva…"), c: "salva" }]: VerticalLayout {
             alignment: center;
             Rectangle {
                 width: scritta.preferred-width + 24px;
@@ -324,25 +369,27 @@ export component Visore inherits Rectangle {
                 sopra := TouchArea { mouse-cursor: pointer; clicked => { Stato.visore-cosa(v.c); } }
             }
         }
-        VerticalLayout { alignment: center; chiudi := TastoVisore { detto: "Chiudi"; premuto => { Stato.visore-chiudi(); } IconaChiudi { colore: chiudi.colore; misura: 18px; } } }
+        VerticalLayout { alignment: center; chiudi := TastoVisore { detto: @tr("Chiudi"); premuto => { Stato.visore-chiudi(); } IconaChiudi { colore: chiudi.colore; misura: 18px; } } }
     }
-    prima := TastoVisore { x: 14px; y: (parent.height - self.height) / 2; detto: "Prima"; premuto => { Stato.visore-vai(-1); } IconaIndietro { colore: prima.colore; misura: 22px; } }
-    dopo := TastoVisore { x: parent.width - 50px; y: (parent.height - self.height) / 2; detto: "Dopo"; premuto => { Stato.visore-vai(1); } IconaAvanti { colore: dopo.colore; misura: 22px; } }
+    prima := TastoVisore { x: 14px; y: (parent.height - self.height) / 2; detto: @tr("Prima"); premuto => { Stato.visore-vai(-1); } IconaIndietro { colore: prima.colore; misura: 22px; } }
+    dopo := TastoVisore { x: parent.width - 50px; y: (parent.height - self.height) / 2; detto: @tr("Dopo"); premuto => { Stato.visore-vai(1); } IconaAvanti { colore: dopo.colore; misura: 22px; } }
 }
 
 export component Conversazione inherits VerticalLayout {
-    init => { campo.focus(); }
+    init => { root.in-coda(); }
     property <string> sopra: Stato.sopra-casella;
-    changed sopra => { campo.focus(); }
+    // messo dal programma (la bozza, il messaggio da modificare), il testo si continua dalla fine
+    function in-coda() { campo.focus(); campo.set-selection-offsets(2000000000, 2000000000); }
+    changed sopra => { if Stato.sopra-modifica { root.in-coda(); } else { campo.focus(); } }
     property <int> giu: Stato.giu;
-    changed giu => { vista.attaccata = true; vista.in-fondo(); }
+    changed giu => { Stato.attaccata = true; vista.in-fondo(); }
     property <string> quale: Stato.aperta;
-    changed quale => { Stato.scelto = ""; if Stato.emoji-aperta { Stato.emoji-chiudi(); } vista.attaccata = true; Stato.chiesti = false; vista.in-fondo(); campo.focus(); }
+    changed quale => { Stato.scelto = ""; if Stato.emoji-aperta { Stato.emoji-chiudi(); } Stato.attaccata = true; Stato.chiesti = false; vista.in-fondo(); root.in-coda(); }
     property <bool> registra: Stato.registra;
     changed registra => { if !self.registra { campo.focus(); } }
     // chiuso un menu si puo' subito scrivere
     property <string> menu: Stato.menu;
-    changed menu => { if self.menu == "" && Stato.inoltra == "" && !Stato.visore { campo.focus(); } }
+    changed menu => { if self.menu == "" && Stato.inoltra == "" && !Stato.visore && !Stato.sondaggio-aperto { campo.focus(); } }
     // IN TESTA
     Rectangle {
         height: 62px;
@@ -371,7 +418,7 @@ export component Conversazione inherits VerticalLayout {
             width: parent.width - 52px;
             alignment: center;
             spacing: 1px;
-            Text { text: "Messaggio fissato" + (Stato.fissato-conto != "" ? " · " + Stato.fissato-conto : ""); color: Tema.testo-fioco; font-size: 11.5px * Tema.k; font-weight: 700; }
+            Text { text: @tr("Messaggio fissato") + (Stato.fissato-conto != "" ? " · " + Stato.fissato-conto : ""); color: Tema.testo-fioco; font-size: 11.5px * Tema.k; font-weight: 700; }
             Text { text: Stato.fissato; color: Tema.testo; font-size: 12.5px * Tema.k; overflow: elide; }
         }
         sul-fissato := TouchArea { mouse-cursor: pointer; clicked => { Stato.vai-al-fissato(); campo.focus(); } }
@@ -393,7 +440,6 @@ export component Conversazione inherits VerticalLayout {
         content-width: self.width;
         content-height: max(self.height, dentro.preferred-height);
         // in fondo si resta in fondo; leggendo piu' su non ci si muove; chiedendone di piu' vecchi resta fermo cio' che si legge
-        property <bool> attaccata: true;
         property <string> tenuta;     // il messaggio di `Stato.ancora`, e dove stava
         property <length> tenuta-y;
         property <string> ancora: Stato.ancora;
@@ -405,7 +451,7 @@ export component Conversazione inherits VerticalLayout {
         public function resta() { self.content-y = self.ferma; }
         // il messaggio che si tiene fermo si e' spostato: la vista lo segue
         public function tieni(id: string, y: length) {
-            if self.tenuta == id && !self.attaccata { self.content-y -= y - self.tenuta-y; self.ferma = self.content-y; }
+            if self.tenuta == id && !Stato.attaccata { self.content-y -= y - self.tenuta-y; self.ferma = self.content-y; }
             self.tenuta = id;
             self.tenuta-y = y;
         }
@@ -414,21 +460,22 @@ export component Conversazione inherits VerticalLayout {
             self.content-y = clamp((self.height - alto) / 3 - y, min(0px, self.height - self.content-height), 0px);
             self.ferma = self.content-y;
             self.dal-fondo = self.content-height + self.content-y - self.height;
-            self.attaccata = self.dal-fondo < 8px && Stato.fondo;
+            Stato.attaccata = self.dal-fondo < 8px && Stato.fondo;
         }
         function sistema() {
-            if self.attaccata { self.in-fondo(); }
+            if Stato.attaccata { self.in-fondo(); }
             self.ferma = self.content-y;
+            self.dal-fondo = self.content-height + self.content-y - self.height;
         }
         changed content-height => { self.sistema(); }
         changed height => { self.sistema(); }
         flicked => {
             self.ferma = self.content-y;
             self.dal-fondo = self.content-height + self.content-y - self.height;
-            self.attaccata = self.dal-fondo < 8px && Stato.fondo;
+            Stato.attaccata = self.dal-fondo < 8px && Stato.fondo;
             // si chiede un po' prima di arrivarci, cosi' di solito non ci si ferma
-            if !Stato.chiesti && self.content-y > -600px && !self.attaccata && Stato.altri-vecchi { Stato.chiesti = true; Stato.piu-vecchi(); }
-            else if !Stato.chiesti && Stato.staccata && (self.attaccata || (!Stato.fondo && self.dal-fondo < 600px)) { Stato.chiesti = true; Stato.piu-nuovi(); }
+            if !Stato.chiesti && self.content-y > -600px && !Stato.attaccata && Stato.altri-vecchi { Stato.chiesti = true; Stato.piu-vecchi(); }
+            else if !Stato.chiesti && Stato.staccata && (Stato.attaccata || (!Stato.fondo && self.dal-fondo < 600px)) { Stato.chiesti = true; Stato.piu-nuovi(); }
         }
         dentro := VerticalLayout {
             width: vista.width;
@@ -443,6 +490,8 @@ export component Conversazione inherits VerticalLayout {
                 property <bool> qui: Stato.vai == messaggio.id;
                 changed qui => { if self.qui { vista.mostra(self.y, self.height); Stato.vai-fatto = true; } }
                 spacing: 8px;
+                // quelli fuori vista non si attraversano a ogni fotogramma
+                visible: self.y + self.height > -vista.content-y - 80px && self.y < vista.height - vista.content-y + 80px;
                 if messaggio.giorno != "": Text { text: messaggio.giorno; color: Tema.testo-spento; font-size: 12px * Tema.k; horizontal-alignment: center; vertical-alignment: center; height: 24px * Tema.k; }
                 if messaggio.servizio: Text { text: messaggio.testo; color: Tema.testo-spento; font-size: 12px * Tema.k; horizontal-alignment: center; vertical-alignment: center; height: 20px * Tema.k; overflow: elide; }
                 if !messaggio.servizio: Fumetto {
@@ -456,7 +505,7 @@ export component Conversazione inherits VerticalLayout {
     // TORNARE GIU': solo quando si sta leggendo indietro
     Rectangle {
         height: 0px;
-        if Stato.aperta != "" && (Stato.staccata || (!vista.attaccata && vista.content-height + vista.content-y - vista.height > 600px)): Rectangle {
+        if Stato.aperta != "" && (Stato.staccata || (!Stato.attaccata && vista.content-height + vista.content-y - vista.height > 600px)): Rectangle {
             x: parent.width - 56px;
             y: -52px;
             width: 36px;
@@ -468,7 +517,7 @@ export component Conversazione inherits VerticalLayout {
             IconaGiu { misura: 16px; colore: sul-giu.has-hover ? Tema.bianco : Tema.testo-fioco; }
             sul-giu := TouchArea { mouse-cursor: pointer; clicked => { Stato.in-fondo(); campo.focus(); } }
             accessible-role: button;
-            accessible-label: "Agli ultimi messaggi";
+            accessible-label: @tr("Agli ultimi messaggi");
         }
     }
     // LE EMOJI: sopra la casella; un clic sui messaggi le chiude
@@ -498,7 +547,7 @@ export component Conversazione inherits VerticalLayout {
                 Rectangle { width: 60px; height: 60px; border-radius: Tema.raggio; clip: true; Image { width: 100%; height: 100%; source: Stato.sopra-foto; image-fit: cover; } }
             }
             Text { horizontal-stretch: 1; text: Stato.sopra-casella; color: Tema.testo-fioco; font-size: 12.5px * Tema.k; overflow: elide; vertical-alignment: center; }
-            Text { text: "Annulla"; color: annulla.has-hover ? Tema.bianco : Tema.testo-spento; font-size: 12.5px * Tema.k; font-weight: 700; vertical-alignment: center; annulla := TouchArea { mouse-cursor: pointer; clicked => { Stato.togli-sopra(); } } }
+            Text { text: @tr("Annulla"); color: annulla.has-hover ? Tema.bianco : Tema.testo-spento; font-size: 12.5px * Tema.k; font-weight: 700; vertical-alignment: center; annulla := TouchArea { mouse-cursor: pointer; clicked => { Stato.togli-sopra(); } } }
         }
     }
     // LA CASELLA: cresce fino a cinque righe; Invio manda, Maiusc+Invio va a capo
@@ -514,8 +563,13 @@ export component Conversazione inherits VerticalLayout {
             border-color: Tema.filo-pillola;
             border-radius: Tema.raggio;
             IconaPiu { colore: sul-piu.has-hover ? Tema.bianco : Tema.testo-fioco; }
-            Detto { testo: "Allega una foto o un file"; }
-            sul-piu := TouchArea { mouse-cursor: pointer; clicked => { Stato.allega(); } }
+            Detto { testo: Stato.sondaggi == "" ? @tr("Allega una foto o un file") : @tr("Foto, file o sondaggio"); }
+            sul-piu := TouchArea { mouse-cursor: pointer; clicked => {
+                if Stato.sondaggi == "" { Stato.allega(); return; }
+                Stato.menu-x = self.absolute-position.x;
+                Stato.menu-y = self.absolute-position.y - 82px * max(1, Tema.k);
+                Stato.menu = "piu";
+            } }
         }
         voce := Rectangle {
             x: tasto.x - 50px;
@@ -526,7 +580,7 @@ export component Conversazione inherits VerticalLayout {
             border-color: Tema.filo-pillola;
             border-radius: Tema.raggio;
             IconaMicrofono { misura: 18px; colore: sulla-voce.has-hover ? Tema.bianco : Tema.testo-fioco; }
-            Detto { testo: "Registra un vocale"; }
+            Detto { testo: @tr("Registra un vocale"); }
             sulla-voce := TouchArea { mouse-cursor: pointer; clicked => { if Stato.emoji-aperta { Stato.emoji-chiudi(); } Stato.registra-via(); } }
         }
         casella := Rectangle {
@@ -576,12 +630,12 @@ export component Conversazione inherits VerticalLayout {
                 width: 32px;
                 height: 36px;
                 IconaFaccina { misura: 19px; colore: sulla-faccina.has-hover || Stato.emoji-aperta ? Tema.bianco : Tema.testo-fioco; }
-                Detto { testo: Stato.con-sticker ? "Emoji e sticker" : "Emoji"; }
+                Detto { testo: Stato.con-sticker ? @tr("Emoji e sticker") : "Emoji"; }
                 sulla-faccina := TouchArea { mouse-cursor: pointer; clicked => { if Stato.emoji-aperta { Stato.emoji-chiudi(); campo.focus(); } else { Stato.emoji-apri(); } } }
                 accessible-role: button;
-                accessible-label: Stato.con-sticker ? "Emoji e sticker" : "Emoji";
+                accessible-label: Stato.con-sticker ? @tr("Emoji e sticker") : "Emoji";
             }
-            if Stato.bozza == "" && !Stato.registra: Text { x: 14px; text: "Scrivi un messaggio…"; color: Tema.testo-spento; font-size: 14px * Tema.k; vertical-alignment: center; }
+            if Stato.bozza == "" && !Stato.registra: Text { x: 14px; text: @tr("Scrivi un messaggio…"); color: Tema.testo-spento; font-size: 14px * Tema.k; vertical-alignment: center; }
         }
         tasto := Rectangle {
             x: parent.width - self.width - 20px;
@@ -590,7 +644,7 @@ export component Conversazione inherits VerticalLayout {
             height: 40px;
             border-radius: Tema.raggio;
             background: tocco.has-hover ? Tema.rosso-sopra : Tema.rosso;
-            Text { text: "INVIA"; color: Tema.bianco; font-size: 13px * Tema.k; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            Text { text: @tr("INVIA"); color: Tema.bianco; font-size: 13px * Tema.k; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
             tocco := TouchArea { mouse-cursor: pointer; clicked => { if Stato.emoji-aperta { Stato.emoji-chiudi(); } Stato.invia(Stato.bozza); campo.focus(); } }
         }
         // SI REGISTRA: al posto della casella. Invio manda, Esc annulla
@@ -616,7 +670,7 @@ export component Conversazione inherits VerticalLayout {
                 border-color: Tema.filo-pillola;
                 border-radius: Tema.raggio;
                 IconaCestino { misura: 18px; colore: via.has-hover ? Tema.bianco : Tema.testo-fioco; }
-                Detto { testo: "Annulla"; }
+                Detto { testo: @tr("Annulla"); }
                 via := TouchArea { mouse-cursor: pointer; clicked => { Stato.registra-fine(false); } }
             }
             Rectangle {
@@ -651,7 +705,7 @@ export component Conversazione inherits VerticalLayout {
             height: parent.height - 1px;
             background: Tema.nero;
             TouchArea { }
-            Tasto { x: (parent.width - self.width) / 2; y: 13px; scritta: Stato.unisciti == "si" ? "UNISCITI" : "RICHIESTA INVIATA"; fermo: Stato.unisciti != "si"; premuto => { Stato.unisciti-via(); } }
+            Tasto { x: (parent.width - self.width) / 2; y: 13px; scritta: Stato.unisciti == "si" ? @tr("UNISCITI") : @tr("RICHIESTA INVIATA"); fermo: Stato.unisciti != "si"; premuto => { Stato.unisciti-via(); } }
         }
     }
 }

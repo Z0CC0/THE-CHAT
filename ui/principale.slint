@@ -4,7 +4,7 @@ import { Stato, VoceChat, Messaggio, VoceSticker } from "stato.slint";
 import { Laterale } from "laterale.slint";
 import { Conversazione, Visore } from "conversazione.slint";
 import { Accesso } from "accesso.slint";
-import { MenuDestro, Inoltra } from "menu.slint";
+import { MenuDestro, Inoltra, NuovoSondaggio } from "menu.slint";
 import { Impostazioni } from "impostazioni.slint";
 
 export { Stato, VoceChat, Messaggio, VoceSticker, Tema }
@@ -95,7 +95,7 @@ export component Principale inherits Window {
                     if Stato.vista == "chat" && Stato.aperta != "": Conversazione { width: 100%; height: 100%; }
                     if Stato.vista == "chat" && Stato.aperta != "" && Stato.visore: Visore { width: 100%; height: 100%; }
                     if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo != "": Accesso { }
-                    if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo == "": Text { text: "Scegli una chat"; color: Tema.testo-spento; font-size: 14px * Tema.k; }
+                    if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo == "": Text { text: @tr("Scegli una chat"); color: Tema.testo-spento; font-size: 14px * Tema.k; }
                     if Stato.vista == "impostazioni": Impostazioni { }
                     property <string> guardata: Stato.vista;
                     changed guardata => { Stato.sguardo(); }
@@ -114,5 +114,6 @@ export component Principale inherits Window {
         }
     }
     if Stato.inoltra != "": Inoltra { width: 100%; height: 100%; }
+    if Stato.sondaggio-aperto: NuovoSondaggio { width: 100%; height: 100%; }
     if Stato.menu != "": MenuDestro { width: 100%; height: 100%; }
 }
