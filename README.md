@@ -15,7 +15,7 @@
   <img alt="macOS" src="https://img.shields.io/badge/macOS-15%2B%20completo-000?style=flat-square">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-non%20supportato-555?style=flat-square">
   <img alt="409 collaudi superati sul Mac" src="https://img.shields.io/badge/collaudi%20sul%20Mac-409%20verdi-000?style=flat-square">
-  <img alt="licenza" src="https://img.shields.io/badge/licenza-MIT-000?style=flat-square">
+  <img alt="licenza" src="https://img.shields.io/badge/licenza-PolyForm%20Noncommercial-000?style=flat-square">
 </p>
 
 <p align="center">
@@ -210,7 +210,9 @@ Telegram passa da [TDLib](https://github.com/tdlib/td), WhatsApp da [whatsmeow](
 
 ## Licenza
 
-Il codice è sotto licenza [MIT](LICENSE). Le librerie hanno ognuna la sua: i testi sono in `LICENZE-TERZI.txt`, dentro il
+La licenza è la [PolyForm Noncommercial 1.0.0 con condizioni aggiuntive](LICENSE): si può usare, copiare con un fork e modificare per
+scopi non commerciali, il credito a Z0CC0 è obbligatorio e non si può vendere. Le versioni fino alla 0.1.2 restano sotto MIT, e così il
+codice della cartella [`whatsapp`](whatsapp/LICENSE). Le librerie hanno ognuna la sua: i testi sono in `LICENZE-TERZI.txt`, dentro il
 pacchetto (sul Mac in `THE CHAT.app/Contents/Resources`). In particolare `thechat-whatsapp` contiene
 [libsignal](https://github.com/tulir/libsignal-protocol-go), che è GPL-3.0: quell'eseguibile si distribuisce secondo la GPL-3.0.
 

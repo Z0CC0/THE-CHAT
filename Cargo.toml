@@ -2,7 +2,7 @@
 name = "the-chat"
 version = "0.1.2"
 description = "THE CHAT, WhatsApp e Telegram in una finestra nativa di Windows (Slint)"
-license = "MIT"
+license-file = "LICENSE"
 edition = "2021"
 publish = false
 
