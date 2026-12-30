@@ -11,30 +11,35 @@ pub const EVENTI_TENUTI: usize = 1000;
 const TESTA: &str = "settings.json";
 
 /// Gli interruttori, nell'ordine in cui si mostrano: (nome, di serie, solo dalla finestra, spiegazione).
-pub const INTERRUTTORI: [(&str, bool, bool, &str); 8] = [
+pub const INTERRUTTORI: [(&str, bool, bool, &str); 9] = [
     ("avvisi", true, false, "gli avvisi di Windows per i messaggi nuovi"),
     ("suono", true, false, "il suono degli avvisi"),
     ("resta_acceso", false, false, "il motore resta acceso quando la finestra si chiude"),
     ("scarica_foto", true, false, "le foto delle chat aperte si scaricano da sole; spento, al clic"),
     ("tieni_file", true, false, "foto, video, gif, vocali e audio restano sul PC; spento, si eliminano lasciando la chat"),
+    ("sticker", true, false, "gli sticker si vedono e si mandano; spento, la finestra usa meno memoria"),
     ("ai_telegram", true, true, "dal terminale si leggono le chat di Telegram"),
     ("ai_whatsapp", true, true, "dal terminale si leggono le chat di WhatsApp"),
     ("ai_invia", false, true, "dal terminale si inviano, cambiano ed eliminano messaggi"),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Impostazioni(pub [bool; INTERRUTTORI.len()]);
+pub struct Impostazioni { interruttori: [bool; INTERRUTTORI.len()], /// Quale di `MISURE`.
+    pub testi: usize }
+
+/// Quanto sono grandi i testi e le emoji.
+pub const MISURE: [&str; 3] = ["piccolo", "medio", "grande"];
 
 impl Default for Impostazioni {
-    fn default() -> Self { Impostazioni(INTERRUTTORI.map(|i| i.1)) }
+    fn default() -> Self { Impostazioni { interruttori: INTERRUTTORI.map(|i| i.1), testi: 1 } }
 }
 
 impl Impostazioni {
-    pub fn vale(&self, nome: &str) -> bool { INTERRUTTORI.iter().position(|i| i.0 == nome).is_some_and(|i| self.0[i]) }
+    pub fn vale(&self, nome: &str) -> bool { INTERRUTTORI.iter().position(|i| i.0 == nome).is_some_and(|i| self.interruttori[i]) }
     pub fn metti(&mut self, nome: &str, valore: bool) {
-        if let Some(i) = INTERRUTTORI.iter().position(|i| i.0 == nome) { self.0[i] = valore }
+        if let Some(i) = INTERRUTTORI.iter().position(|i| i.0 == nome) { self.interruttori[i] = valore }
     }
-    pub fn oggetto(&self) -> Object { INTERRUTTORI.iter().zip(self.0).fold(Object::new(), |o, (i, v)| o.with(i.0, v)) }
+    pub fn oggetto(&self) -> Object { INTERRUTTORI.iter().zip(self.interruttori).fold(Object::new().with("testi", MISURE[self.testi]), |o, (i, v)| o.with(i.0, v)) }
 }
 
 /// `--data`, poi `THECHAT_DATA`, poi `data/` accanto ai lanciatori.
@@ -73,6 +78,7 @@ pub fn leggi_impostazioni(c: &Path) -> (Impostazioni, bool) {
     let nuovo = match o.get("schema") { None => false, Some(Value::Int(n)) => *n > SCHEMA, Some(Value::Float(f)) => *f > SCHEMA as f64, Some(_) => true };
     if nuovo { return (i, true) }
     for (nome, ..) in INTERRUTTORI { if let Some(Value::Bool(v)) = o.get(nome) { i.metti(nome, *v) } }
+    if let Some(m) = o.get("testi").and_then(Value::as_str).and_then(|t| MISURE.iter().position(|m| *m == t)) { i.testi = m }
     (i, false)
 }
 

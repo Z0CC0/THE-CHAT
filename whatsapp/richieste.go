@@ -39,6 +39,9 @@ type Rete interface {
 	SendAppState(context.Context, appstate.PatchInfo) error
 	SendMediaRetryReceipt(context.Context, *types.MessageInfo, []byte) error
 	SendPeerMessage(context.Context, *waE2E.Message) (whatsmeow.SendResponse, error)
+	IsOnWhatsApp(context.Context, []string) ([]types.IsOnWhatsAppResponse, error)
+	Ritrova(ctx context.Context, shaCifrato []byte, mms string) (string, error)
+	FetchAppState(ctx context.Context, quale appstate.WAPatchName, tutto, soloSeManca bool) error
 	GetJoinedGroups(context.Context) ([]*types.GroupInfo, error)
 	GetGroupInfo(context.Context, types.JID) (*types.GroupInfo, error)
 	GetProfilePictureInfo(context.Context, types.JID, *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error)
@@ -93,6 +96,10 @@ func (p *Ponte) esegui(o O) (O, error) {
 		return nil, nil
 	case "downloadFile":
 		return p.chiediFile(o)
+	case "createPrivateChat":
+		return p.apriContatto(txt(o, "jid"), si(o, "puo_cercare"))
+	case "searchContacts":
+		return p.cercaContatti(txt(o, "query"), int(min(max(num(o, "limit"), 1), 100)))
 	}
 	p.mu.Lock()
 	sbloccato := false
@@ -159,6 +166,10 @@ func (p *Ponte) esegui(o O) (O, error) {
 		return p.formaMsgs(p.messaggi(`testo like ? escape '\' order by id desc limit ?`, q, quanti)), nil
 	case "sql":
 		return p.sql(txt(o, "query"), min(max(num(o, "limit"), 1), 1000))
+	case "getRecentStickers":
+		return p.stickerVisti(), nil
+	case "getFavoriteStickers":
+		return p.stickerPreferiti(), nil
 	case "getStorageStatisticsFast":
 		return p.spazio(), nil
 	case "optimizeStorage":
@@ -482,7 +493,19 @@ func (p *Ponte) manda(o O) (O, error) {
 	var f *File
 	var dati []byte
 	percorso := ""
-	if tipo(in) != "inputMessageText" {
+	var pronto, suo = (*waE2E.Message)(nil), (*File)(nil)
+	vecchio := false
+	if tipo(in) == "inputMessageSticker" {
+		x, s, data, e := p.unoSticker(num(ogg(ogg(in, "sticker"), "sticker"), "id"))
+		if e != nil {
+			return nil, e
+		}
+		n := *s
+		f, suo, pronto, vecchio = &n, s, x, data < time.Now().Unix()-fresco
+		f.ID, f.Chat, f.WID, f.Percorso, m.Tipo = 0, c.ID, m.WID, "", "sticker"
+		p.salvaFile(f)
+		m.File = f.ID
+	} else if tipo(in) != "inputMessageText" {
 		m.Testo = txt(ogg(in, "caption"), "text")
 		for _, k := range []string{"photo", "document", "animation"} {
 			if x := ogg(in, k); x != nil {
@@ -539,6 +562,14 @@ func (p *Ponte) manda(o O) (O, error) {
 	if m.Tipo == "testo" {
 		m.Crudo = citabile(&waE2E.Message{Conversation: &m.Testo})
 	}
+	if pronto != nil {
+		if s := pronto.StickerMessage; s != nil {
+			s.ContextInfo = cx
+		} else {
+			pronto.LottieStickerMessage.Message.StickerMessage.ContextInfo = cx
+		}
+		m.Crudo = citabile(pronto)
+	}
 	p.scriviMsg(m)
 	c.Ultimo, c.LettiMe = m.Data, max(c.LettiMe, m.ID)
 	if in["clear_draft"] == true || f != nil {
@@ -552,7 +583,26 @@ func (p *Ponte) manda(o O) (O, error) {
 	p.mostraUltimo(c)
 	p.mostraLetti(c)
 	p.invii <- func() {
-		p.spedisci(c, m, f, func() (*waE2E.Message, error) { return p.componi(m, f, dati, percorso, cx) })
+		p.spedisci(c, m, f, func() (*waE2E.Message, error) {
+			if pronto == nil {
+				return p.componi(m, f, dati, percorso, cx)
+			}
+			if vecchio {
+				if e := p.ricarica(suo, f); e != nil {
+					return nil, e
+				}
+				rimanda(pronto, f)
+				if s := pronto.StickerMessage; s != nil && suo.Chat == 0 {
+					p.mu.Lock()
+					qui := p.file(suo.ID)
+					p.mu.Unlock()
+					if qui != nil {
+						s.IsAnimated = new(animato(qui.Percorso))
+					}
+				}
+			}
+			return pronto, nil
+		})
 	}
 	return p.formaMsg(m), nil
 }

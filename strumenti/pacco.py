@@ -24,7 +24,7 @@ def licenze():
         if n != "the-chat": v.append((f"{n} {ver[1:]}", p["license"] or "", p["repository"] or "", pathlib.Path(p["manifest_path"]).parent))
     for x in sorted(set(esce("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}", ".", dove=R / "whatsapp").split("\n"))):
         if x and not x.startswith("thechat/"): n, ver, d = x.split("|"); v.append((f"{n} {ver}", "", "https://" + n, pathlib.Path(d)))
-    v += [("TDLib", "BSL-1.0", "https://github.com/tdlib/td", R / "tdlib"), ("Inter", "OFL-1.1", "https://github.com/rsms/inter", R / "ui/caratteri"), ("Nomi delle emoji (Unicode CLDR)", "Unicode-3.0", "https://github.com/unicode-org/cldr-json", R / "strumenti/unicode"),
+    v += [("TDLib", "BSL-1.0", "https://github.com/tdlib/td", R / "tdlib"), ("Inter", "OFL-1.1", "https://github.com/rsms/inter", R / "ui/caratteri"), ("ThorVG 1.1.2 (disegna gli sticker)", "MIT", "https://github.com/thorvg/thorvg", R / "strumenti/thorvg"), ("Nomi delle emoji (Unicode CLDR)", "Unicode-3.0", "https://github.com/unicode-org/cldr-json", R / "strumenti/unicode"),
           ("OpenSSL (dentro tdjson.dll)", "Apache-2.0", "https://github.com/openssl/openssl", None), ("zlib (dentro tdjson.dll)", "Zlib", "https://zlib.net", None), ("Skia", "BSD-3-Clause", "https://skia.org", None), ("Runtime di Visual C++ (msvcp140.dll, vcruntime140*.dll)", "Microsoft, ridistribuibile", "https://visualstudio.microsoft.com", None)]
     testi, righe = {}, []
     for nome, sigla, dove, d in v:

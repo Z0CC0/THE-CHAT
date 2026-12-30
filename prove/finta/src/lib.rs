@@ -22,6 +22,11 @@ const GRUPPO: i64 = -1000000000042;
 /// Un gruppo diviso in argomenti: (id, nome).
 const FORUM: i64 = -1000000000043;
 const ARGOMENTI: [(i64, &str); 3] = [(1, "Generale"), (2, "Compiti"), (3, "Gite")];
+/// I contatti (id, nome, cognome, @nome): Tino non ha ancora una chat.
+const RUBRICA: [(i64, &str, &str, &str); 3] = [(5, "Sara", "Esempio", "saraesempio"), (7, "Marta", "Prova", ""), (20, "Tino", "Rubrica", "")];
+const CANALE: i64 = -1000000000044;
+/// Un gruppo in cui decide chi lo amministra.
+const CHIUSO: i64 = -1000000000045;
 const CHAT: [(i64, &str); 6] = [(GRUPPO, "Gruppo Prova"), (5, "Sara Esempio"), (6, "Paolo Finto"), (7, "Marta Prova"), (FORUM, "Gruppo Argomenti"), (8, "Luca Archiviato")];
 
 fn o(t: &str) -> Object { Object::new().with("@type", t) }
@@ -38,9 +43,16 @@ const MINI: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwc
 fn mini() -> Object { o("minithumbnail").with("width", 40i64).with("height", 25i64).with("data", MINI) }
 fn adesso() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64 }
 
+/// Gli sticker: i file, in `THECHAT_FINTA_STICKER`, e il loro formato.
+const STICKER: i64 = 30;
+const FORME: [(&str, &str); 4] = [("fermo.webp", "stickerFormatWebp"), ("animato.webp", "stickerFormatWebp"), ("disegno.tgs", "stickerFormatTgs"), ("video.webm", "stickerFormatWebm")];
+fn sticker(scaricati: &[i64], id: i64) -> Object {
+    o("sticker").with("id", id.to_string()).with("width", 512i64).with("height", 512i64).with("emoji", "🙂").with("format", o(FORME[(id - STICKER) as usize % 4].1)).with("sticker", file(scaricati, id, "STICKER", 20_000))
+}
+
 /// Un file che si scarica quando lo si chiede; il 13 resta a meta'. La prova dice dov'e' con `THECHAT_FINTA_<nome>`.
 fn file(scaricati: &[i64], id: i64, nome: &str, byte: i64) -> Object {
-    let l = match std::env::var(format!("THECHAT_FINTA_{nome}")) {
+    let l = match std::env::var(format!("THECHAT_FINTA_{nome}")).map(|p| if id >= STICKER { format!("{p}/{}", FORME[(id - STICKER) as usize % 4].0) } else { p }) {
         Ok(p) if scaricati.contains(&id) => o("localFile").with("path", p).with("is_downloading_completed", true),
         _ if id == 13 && scaricati.contains(&id) => o("localFile").with("path", "").with("is_downloading_active", true).with("downloaded_size", byte * 2 / 5),
         _ => o("localFile").with("path", ""),
@@ -61,6 +73,7 @@ impl Mondo {
             "\u{1}fissa" => o("messagePinMessage").with("message_id", 0i64),
             "Il vocale" => o("messageVoiceNote").with("caption", testo("")).with("voice_note", o("voiceNote").with("duration", 3i64).with("voice", file(&self.scaricati, 16, "VOCE", 12_000))),
             // uno mandato: il file e' quello di chi l'ha mandato
+            v if v.starts_with("sticker|") => o("messageSticker").with("sticker", sticker(&self.scaricati, v[8..].parse().unwrap())),
             v if v.starts_with("vocale|") => { let p: Vec<&str> = v.split('|').collect(); o("messageVoiceNote").with("caption", testo("")).with("voice_note", o("voiceNote").with("duration", p[1].parse::<i64>().unwrap_or(0)).with("voice", o("file").with("id", 17i64).with("size", 5000i64).with("local", o("localFile").with("path", p[2]).with("is_downloading_completed", true)))) }
             "Il programma della gita" => o("messageDocument").with("caption", testo(&m.testo)).with("document", o("document").with("file_name", "programma gita.pdf").with("document", file(&self.scaricati, 12, "DOC", 245_760))),
             "Il backup" => o("messageDocument").with("caption", testo("")).with("document", o("document").with("file_name", "backup.zip").with("document", file(&self.scaricati, 13, "MAI", 52_428_800))),
@@ -81,6 +94,16 @@ impl Mondo {
         let r = if m.argomento != 0 { r.with("topic_id", o("messageTopicForum").with("forum_topic_id", m.argomento)) } else { r };
         let r = if m.risponde != 0 { r.with("reply_to", o("messageReplyToMessage").with("chat_id", m.chat).with("message_id", m.risponde)) } else { r };
         match &m.reazione { None => r, Some(e) => r.with("interaction_info", o("messageInteractionInfo").with("reactions", o("messageReactions").with("reactions", vec![o("messageReaction").with("type", o("reactionTypeEmoji").with("emoji", e)).with("total_count", 1i64).with("is_chosen", true)]))) }
+    }
+    /// Una chat che non sta in nessun elenco: Telegram la dice solo a chi la trova.
+    fn fuori(&mut self, id: i64) -> Object {
+        let (titolo, genere) = match id { 21 => ("Vera Lontana", o("chatTypePrivate").with("user_id", id)), CANALE => ("Veramente Notizie", o("chatTypeSupergroup").with("supergroup_id", 44i64).with("is_channel", true)), CHIUSO => ("Pescatori Veri", o("chatTypeSupergroup").with("supergroup_id", 45i64).with("is_channel", false)), _ => ("Tino Rubrica", o("chatTypePrivate").with("user_id", id)) };
+        if id < 0 && !self.messaggi.iter().any(|m| m.chat == id) { self.di(o("updateSupergroup").with("supergroup", o("supergroup").with("id", -1000000000000 - id).with("member_count", 900i64).with("status", o("chatMemberStatusLeft")))) }
+        let c = o("chat").with("id", id).with("type", genere).with("title", titolo).with("positions", Vec::<Value>::new()).with("notification_settings", o("chatNotificationSettings").with("use_default_mute_for", true));
+        if self.messaggi.iter().any(|m| m.chat == id) { return c }
+        self.di(o("updateNewChat").with("chat", c.clone()));
+        if id == CANALE { self.nuovo(CANALE, 0, CANALE, "Prima notizia", adesso() - 600, 0); }
+        c
     }
     fn posizione(&self, chat: i64, ordine: i64, fissata: bool) -> Object { o("chatPosition").with("list", o(if self.archiviate.contains(&chat) { "chatListArchive" } else { "chatListMain" })).with("order", ordine.to_string()).with("is_pinned", fissata) }
     fn sparisci(&mut self, chat: i64) { for l in ["chatListMain", "chatListArchive"] { self.di(o("updateChatPosition").with("chat_id", chat).with("position", o("chatPosition").with("list", o(l)).with("order", "0"))) } }
@@ -191,10 +214,14 @@ impl Mondo {
             "downloadFile" => {
                 let f = n(r, "file_id");
                 self.scaricati.push(f);
-                let nome = match f { 11 | 14 => "GIF", 12 => "DOC", 15 => "MARE", 16 => "VOCE", _ => "MAI" };
+                let nome = match f { 11 | 14 => "GIF", 12 => "DOC", 15 => "MARE", 16 => "VOCE", STICKER.. => "STICKER", _ => "MAI" };
                 let f = file(&self.scaricati, f, nome, 90_000);
                 self.di(o("updateFile").with("file", f.clone())); Ok(f)
             }
+            "getRecentStickers" => Ok(o("stickers").with("stickers", [31, 30].map(|i| sticker(&self.scaricati, i)).to_vec())),
+            "getFavoriteStickers" => Ok(o("stickers").with("stickers", vec![sticker(&self.scaricati, 32)])),
+            "getInstalledStickerSets" => Ok(o("stickerSets").with("sets", vec![o("stickerSetInfo").with("id", "7000000000000000900").with("title", "Forme").with("size", 48i64)])),
+            "getStickerSet" => if r.get("set_id").and_then(Value::as_str) == Some("7000000000000000900") { Ok(o("stickerSet").with("title", "Forme").with("stickers", (30..78).map(|i| sticker(&self.scaricati, i)).collect::<Vec<_>>())) } else { Err((400, "STICKERSET_INVALID")) },
             "getStorageStatisticsFast" => Ok(o("storageStatisticsFast").with("files_size", self.scaricati.len() as i64 * 1_500_000).with("file_count", self.scaricati.len()).with("database_size", 2_000_000i64)),
             "optimizeStorage" => {
                 // chi e' escluso tiene i suoi; dei documenti (12, 13) si occupa solo chi li nomina
@@ -206,6 +233,28 @@ impl Mondo {
                 Ok(o("storageStatistics"))
             }
             "cancelDownloadFile" => { self.scaricati.retain(|f| *f != n(r, "file_id")); let f = file(&self.scaricati, n(r, "file_id"), "MAI", 90_000); self.di(o("updateFile").with("file", f)); ok() }
+            // la ricerca: contatti (5 e 7 hanno gia' una chat), e gente e canali che si trovano solo cercando
+            "searchContacts" => {
+                let q = r.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
+                Ok(o("users").with("user_ids", RUBRICA.iter().filter(|p| format!("{} {} {}", p.1, p.2, p.3).to_lowercase().split(' ').any(|x| x.starts_with(&q))).map(|p| p.0).collect::<Vec<_>>()))
+            }
+            "searchPublicChats" => {
+                let q = r.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
+                if q.chars().count() < 4 { return Ok(o("chats").with("chat_ids", Vec::<Value>::new())) }
+                let v: Vec<i64> = [(21i64, "vera lontana veralontana"), (CANALE, "veramente notizie veranotizie"), (CHIUSO, "pescatori pescatoriveri")].into_iter().filter(|x| x.1.split(' ').any(|p| p.starts_with(&q))).map(|x| x.0).collect();
+                for id in &v { self.fuori(*id); }
+                Ok(o("chats").with("chat_ids", v))
+            }
+            "getUser" => RUBRICA.iter().chain(&[(21, "Vera", "Lontana", "veralontana")]).find(|p| p.0 == n(r, "user_id")).map(|p| o("user").with("id", p.0).with("first_name", p.1).with("last_name", p.2).with("phone_number", if p.3.is_empty() { "390000000020" } else { "" })
+                .with("usernames", if p.3.is_empty() { Value::Null } else { o("usernames").with("active_usernames", vec![p.3]).into() })).ok_or((404, "Not Found")),
+            "getSupergroup" => Ok(o("supergroup").with("id", 44i64).with("usernames", o("usernames").with("active_usernames", vec!["veranotizie"]))),
+            "createPrivateChat" => { let id = n(r, "user_id"); Ok(if id > 8 { self.fuori(id) } else { o("chat").with("id", id) }) }
+            "getChat" if [CANALE, CHIUSO].contains(&chat) => Ok(self.fuori(chat)),
+            "joinChat" if chat == CANALE => {
+                self.di(o("updateSupergroup").with("supergroup", o("supergroup").with("id", 44i64).with("member_count", 901i64).with("status", o("chatMemberStatusMember"))));
+                self.ultimo(chat); Ok(o("chatJoinResultSuccess").with("chat_id", chat))
+            }
+            "joinChat" if chat == CHIUSO => Ok(o("chatJoinResultRequestSent")),
             "searchChatMessages" if dentro(r, &["filter", "@type"]).is_some() => {
                 let a = dentro(r, &["topic_id", "forum_topic_id"]).and_then(Value::as_integer).unwrap_or(0);
                 elenco(self.messaggi.iter().rev().filter(|m| m.chat == chat && m.fissato && (a == 0 || m.argomento == a)).map(|m| self.forma(m)).collect())
@@ -220,6 +269,7 @@ impl Mondo {
             "sendMessage" => {
                 let t = dentro(r, &["input_message_content", "text", "text"]).or(dentro(r, &["input_message_content", "caption", "text"])).and_then(Value::as_str).unwrap_or("").to_string();
                 let t = match dentro(r, &["input_message_content", "voice_note", "voice_note", "path"]).and_then(Value::as_str) { Some(p) => format!("vocale|{}|{p}", dentro(r, &["input_message_content", "voice_note", "duration"]).and_then(Value::as_integer).unwrap_or(0)), None => t };
+                let t = match dentro(r, &["input_message_content", "sticker", "sticker", "id"]).and_then(Value::as_integer) { Some(i) => format!("sticker|{i}"), None => t };
                 let argomento = dentro(r, &["topic_id", "forum_topic_id"]).and_then(Value::as_integer).unwrap_or(if chat == FORUM { 1 } else { 0 });
                 let id = self.nuovo(chat, argomento, IO, &t, adesso(), dentro(r, &["reply_to", "message_id"]).and_then(Value::as_integer).unwrap_or(0));
                 let m = self.forma(self.messaggi.last().unwrap());

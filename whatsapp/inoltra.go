@@ -170,6 +170,8 @@ func contesto(x *waE2E.Message, scade uint32) bool {
 		dove = &x.DocumentMessage.ContextInfo
 	case x.StickerMessage != nil:
 		dove = &x.StickerMessage.ContextInfo
+	case x.LottieStickerMessage.GetMessage().GetStickerMessage() != nil:
+		dove = &x.LottieStickerMessage.Message.StickerMessage.ContextInfo
 	case x.LocationMessage != nil:
 		dove = &x.LocationMessage.ContextInfo
 	case x.ContactMessage != nil:
@@ -201,7 +203,75 @@ func rimanda(x *waE2E.Message, f *File) {
 	if m := x.AudioMessage; m != nil {
 		m.URL, m.DirectPath, m.MediaKey, m.FileSHA256, m.FileEncSHA256, m.FileLength, m.MediaKeyTimestamp, m.StreamingSidecar = &url, &f.Via, f.Chiave, f.Sha, f.ShaCifra, &n, nil, nil
 	}
+	for _, m := range []*waE2E.StickerMessage{x.StickerMessage, x.LottieStickerMessage.GetMessage().GetStickerMessage()} {
+		if m != nil {
+			m.URL, m.DirectPath, m.MediaKey, m.FileSHA256, m.FileEncSHA256, m.FileLength, m.MediaKeyTimestamp = &url, &f.Via, f.Chiave, f.Sha, f.ShaCifra, &n, nil
+		}
+	}
 	if m := x.DocumentMessage; m != nil {
 		m.URL, m.DirectPath, m.MediaKey, m.FileSHA256, m.FileEncSHA256, m.FileLength, m.MediaKeyTimestamp = &url, &f.Via, f.Chiave, f.Sha, f.ShaCifra, &n, nil
 	}
+}
+
+// ---- gli sticker
+
+// unoSticker: il messaggio da mandare con uno sticker gia' visto, preso da dove lo si e' visto.
+func (p *Ponte) unoSticker(id int64) (x *waE2E.Message, suo *File, data int64, e error) {
+	manca := Guasto{404, "lo sticker non c'è più"}
+	if suo = p.file(id); suo == nil || suo.Genere != "sticker" {
+		return nil, nil, 0, manca
+	}
+	if suo.Chat == 0 {
+		return daiMiei(suo), suo, 0, nil // vecchio: si ricarica sempre
+	}
+	var crudo []byte
+	x = &waE2E.Message{}
+	if !p.una("select crudo,data from messaggio where chat=? and file=?", []any{suo.Chat, id}, &crudo, &data) || len(crudo) == 0 || proto.Unmarshal(crudo, x) != nil {
+		return nil, nil, 0, manca
+	}
+	x = nudo(x)
+	if x.StickerMessage == nil && x.LottieStickerMessage.GetMessage().GetStickerMessage() == nil {
+		return nil, nil, 0, manca
+	}
+	x.MessageContextInfo = nil
+	return x, suo, data, nil
+}
+
+// vecchiSticker: quelli arrivati quando si tenevano solo come parola. Una volta sola.
+func (p *Ponte) vecchiSticker() {
+	var fatto string
+	if p.una("select valore from scelta where nome='sticker'", nil, &fatto) {
+		return
+	}
+	r, e := p.db.QueryContext(sfondo, "select chat,id,wid,crudo from messaggio where tipo='sticker' and file=0 and length(crudo)>0")
+	if e != nil {
+		return
+	}
+	type uno struct {
+		chat, id int64
+		wid      string
+		crudo    []byte
+	}
+	var v []uno
+	for r.Next() {
+		var u uno
+		if r.Scan(&u.chat, &u.id, &u.wid, &u.crudo) == nil {
+			v = append(v, u)
+		}
+	}
+	r.Close()
+	p.insieme(func() {
+		for _, u := range v {
+			x := &waE2E.Message{}
+			if proto.Unmarshal(u.crudo, x) != nil {
+				continue
+			}
+			if s := estrai(x); s != nil && s.tipo == "sticker" && s.file != nil {
+				s.file.Chat, s.file.WID = u.chat, u.wid
+				p.salvaFile(s.file)
+				p.fai("update messaggio set file=? where chat=? and id=?", s.file.ID, u.chat, u.id)
+			}
+		}
+		p.fai("insert or replace into scelta values('sticker','1')")
+	})
 }

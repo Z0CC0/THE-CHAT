@@ -1,6 +1,6 @@
-// IL PANNELLO DELLE EMOJI: si cerca per nome, si salta da un gruppo all'altro, e ogni clic ne mette una nella casella.
+// IL PANNELLO DELLE EMOJI E DEGLI STICKER. Le emoji si cercano per nome, e ogni clic ne mette una nella casella; uno sticker parte subito.
 import { Tema } from "tema.slint";
-import { Stato, Faccina } from "stato.slint";
+import { Stato, Faccina, VoceSticker } from "stato.slint";
 import { Campo } from "comuni.slint";
 
 component Segno inherits Rectangle {
@@ -11,74 +11,150 @@ component Segno inherits Rectangle {
     callback premuto();
     border-radius: Tema.raggio;
     background: tocco.pressed ? Tema.velo-14 : tocco.has-hover || root.acceso ? Tema.velo-10 : transparent;
-    Text { width: 100%; height: 100%; text: root.segno; font-family: "Segoe UI Emoji"; font-size: root.grande; horizontal-alignment: center; vertical-alignment: center; }
+    Text { width: 100%; height: 100%; text: root.segno; font-family: "Segoe UI Emoji"; font-size: root.grande * Tema.k; horizontal-alignment: center; vertical-alignment: center; }
     tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuto(); } }
     accessible-role: button;
     accessible-label: root.segno;
 }
 
+component LeEmoji inherits VerticalLayout {
+    callback scelta(string);
+    property <string> nome;
+    property <length> alta: 38px * Tema.k;
+    spacing: 8px;
+    init => { cerca.prendi(); }
+    cerca := Campo {
+        segnaposto: "Cerca un'emoji";
+        testo <=> Stato.emoji-cercata;
+        cambiato(t) => { Stato.emoji-cerca(t); righe.content-y = 0px; }
+        inviato => { if Stato.emoji-cercata != "" && Stato.emoji-righe.length > 0 { root.scelta(Stato.emoji-righe[0].emoji[0].segno); } }
+    }
+    if Stato.emoji-gruppi.length > 0: HorizontalLayout {
+        height: 30px;
+        for g[i] in Stato.emoji-gruppi: Segno {
+            segno: g.segno;
+            grande: 16px;
+            acceso: righe.prima >= g.riga && (i + 1 == Stato.emoji-gruppi.length || righe.prima < Stato.emoji-gruppi[i + 1].riga);
+            premuto => { righe.content-y = max(-g.riga * root.alta, min(0px, righe.height - righe.content-height)); }
+            changed sopra => { root.nome = self.sopra ? g.nome : ""; }
+        }
+    }
+    righe := Flickable {
+        vertical-stretch: 1;
+        min-height: 0px;
+        preferred-height: 0px;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: Stato.emoji-righe.length * root.alta;
+        out property <int> prima: floor((-self.content-y + 1px) / root.alta);
+        // si disegnano solo le righe che si vedono
+        for k in ceil(righe.height / root.alta) + 1: Rectangle {
+            property <int> n: righe.prima + k;
+            visible: self.n < Stato.emoji-righe.length;
+            x: 0px;
+            y: self.n * root.alta;
+            width: righe.width;
+            height: root.alta;
+            Text { x: 6px; height: 100%; text: Stato.emoji-righe[n].titolo; color: Tema.testo-spento; font-size: 12px * Tema.k; font-weight: 700; vertical-alignment: center; }
+            for e[i] in Stato.emoji-righe[n].emoji: Segno {
+                x: i * root.alta;
+                width: root.alta;
+                height: root.alta;
+                segno: e.segno;
+                premuto => { root.scelta(e.segno); }
+                changed sopra => { root.nome = self.sopra ? e.nome : ""; }
+            }
+        }
+    }
+    Text { height: 16px * Tema.k; text: Stato.emoji-righe.length == 0 ? "Nessuna emoji con questo nome" : root.nome; color: Tema.testo-fioco; font-size: 12px * Tema.k; overflow: elide; vertical-alignment: center; }
+}
+
+component Scheda inherits Rectangle {
+    in property <string> scritta;
+    in property <bool> accesa;
+    callback premuta();
+    width: detta.preferred-width + 22px;
+    border-radius: Tema.raggio;
+    background: root.accesa ? Tema.velo-14 : tocco.has-hover ? Tema.velo-07 : transparent;
+    detta := Text { text: root.scritta; color: root.accesa ? Tema.bianco : Tema.testo-fioco; font-size: 12.5px * Tema.k; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuta(); } }
+    accessible-role: button;
+    accessible-label: root.scritta;
+}
+
+component GliSticker inherits VerticalLayout {
+    callback scelto(int);
+    property <length> lato: self.width / 4;
+    spacing: 8px;
+    if Stato.sticker-pacchetti.length > 1: pacchi := Flickable {
+        height: 30px;
+        content-width: max(self.width, fila.preferred-width);
+        content-height: self.height;
+        // la rotella qui scorre di lato
+        TouchArea { scroll-event(e) => { pacchi.content-x = clamp(pacchi.content-x + e.delta-y + e.delta-x, pacchi.width - pacchi.content-width, 0px); return accept; } }
+        fila := HorizontalLayout {
+            alignment: start;
+            spacing: 4px;
+            for p[i] in Stato.sticker-pacchetti: Scheda { scritta: p; accesa: i == Stato.sticker-pacchetto; premuta => { righe.content-y = 0px; Stato.sticker-carica(i); } }
+        }
+    }
+    righe := Flickable {
+        vertical-stretch: 1;
+        min-height: 0px;
+        preferred-height: 0px;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: ceil(Stato.sticker-elenco.length / 4) * root.lato;
+        property <int> prima: floor((-self.content-y + 1px) / root.lato);
+        property <int> quante: ceil(self.height / root.lato) + 1;
+        property <string> cosa: self.prima + "|" + self.quante + "|" + Stato.sticker-elenco.length + "|" + Stato.sticker-pacchetto;
+        init => { Stato.sticker-righe(self.prima * 4, (self.prima + self.quante) * 4); }
+        changed cosa => { Stato.sticker-righe(self.prima * 4, (self.prima + self.quante) * 4); }
+        for k in righe.quante * 4: Rectangle {
+            property <int> n: righe.prima * 4 + k;
+            visible: self.n < Stato.sticker-elenco.length;
+            x: mod(k, 4) * root.lato;
+            y: floor(self.n / 4) * root.lato;
+            width: root.lato;
+            height: root.lato;
+            border-radius: Tema.raggio;
+            background: tocco.pressed ? Tema.velo-14 : tocco.has-hover ? Tema.velo-10 : transparent;
+            Image { width: parent.width - 12px; height: parent.height - 12px; source: Stato.sticker-elenco[n].foto; image-fit: contain; }
+            if self.visible && Stato.sticker-elenco[n].foto.width == 0: Rectangle { width: parent.width - 16px; height: parent.height - 16px; border-radius: Tema.raggio; background: Tema.velo-04; }
+            tocco := TouchArea { mouse-cursor: pointer; clicked => { root.scelto(n); } }
+            accessible-role: button;
+            accessible-label: "Sticker " + Stato.sticker-elenco[n].emoji;
+        }
+        if Stato.sticker-detto != "": Text { width: righe.width; height: righe.height; text: Stato.sticker-detto; color: Tema.testo-fioco; font-size: 13px * Tema.k; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
 export component PannelloEmoji inherits Rectangle {
     /// Prima di metterla il cursore torna alla casella.
     callback scelta(string);
+    callback sticker(int);
+    callback alla-casella();
     callback chiudi();
-    property <string> nome;
-    property <length> alta: 38px;
-    width: 9 * 38px + 24px;
+    width: 9 * 38px * Tema.k + 24px;
     background: #0c0c0e;
     border-width: 1px;
     border-color: Tema.filo-pillola;
     border-radius: Tema.raggio-m;
-    init => { cerca.prendi(); }
     TouchArea { }                     // cio' che sta sotto non sente i clic
     fuoco := FocusScope {
         capture-key-pressed(t) => { if t.text == Key.Escape { root.chiudi(); return accept; } return reject; }
         VerticalLayout {
             padding: 12px;
             spacing: 8px;
-            cerca := Campo {
-                segnaposto: "Cerca un'emoji";
-                testo <=> Stato.emoji-cercata;
-                cambiato(t) => { Stato.emoji-cerca(t); righe.content-y = 0px; }
-                inviato => { if Stato.emoji-cercata != "" && Stato.emoji-righe.length > 0 { root.scelta(Stato.emoji-righe[0].emoji[0].segno); } }
+            HorizontalLayout {
+                height: 28px;
+                spacing: 4px;
+                alignment: start;
+                Scheda { scritta: "Emoji"; accesa: !Stato.sticker-aperti; premuta => { if Stato.sticker-aperti { Stato.sticker-aperti = false; Stato.emoji-apri(); } } }
+                if Stato.con-sticker: Scheda { scritta: "Sticker"; accesa: Stato.sticker-aperti; premuta => { if !Stato.sticker-aperti { root.alla-casella(); Stato.sticker-aperti = true; Stato.emoji-apri(); } } }
             }
-            if Stato.emoji-gruppi.length > 0: HorizontalLayout {
-                height: 30px;
-                for g[i] in Stato.emoji-gruppi: Segno {
-                    segno: g.segno;
-                    grande: 16px;
-                    acceso: righe.prima >= g.riga && (i + 1 == Stato.emoji-gruppi.length || righe.prima < Stato.emoji-gruppi[i + 1].riga);
-                    premuto => { righe.content-y = max(-g.riga * root.alta, min(0px, righe.height - righe.content-height)); }
-                    changed sopra => { root.nome = self.sopra ? g.nome : ""; }
-                }
-            }
-            righe := Flickable {
-                vertical-stretch: 1;
-                min-height: 0px;
-                preferred-height: 0px;
-                mouse-drag-pan-enabled: false;
-                content-width: self.width;
-                content-height: Stato.emoji-righe.length * root.alta;
-                out property <int> prima: floor((-self.content-y + 1px) / root.alta);
-                // si disegnano solo le righe che si vedono
-                for k in ceil(righe.height / root.alta) + 1: Rectangle {
-                    property <int> n: righe.prima + k;
-                    visible: self.n < Stato.emoji-righe.length;
-                    x: 0px;
-                    y: self.n * root.alta;
-                    width: righe.width;
-                    height: root.alta;
-                    Text { x: 6px; height: 100%; text: Stato.emoji-righe[n].titolo; color: Tema.testo-spento; font-size: 12px; font-weight: 700; vertical-alignment: center; }
-                    for e[i] in Stato.emoji-righe[n].emoji: Segno {
-                        x: i * 38px;
-                        width: 38px;
-                        height: 38px;
-                        segno: e.segno;
-                        premuto => { root.scelta(e.segno); }
-                        changed sopra => { root.nome = self.sopra ? e.nome : ""; }
-                    }
-                }
-            }
-            Text { height: 16px; text: Stato.emoji-righe.length == 0 ? "Nessuna emoji con questo nome" : root.nome; color: Tema.testo-fioco; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            if !Stato.sticker-aperti: LeEmoji { vertical-stretch: 1; scelta(e) => { root.scelta(e); } }
+            if Stato.sticker-aperti: GliSticker { vertical-stretch: 1; scelto(i) => { root.sticker(i); } }
         }
     }
 }

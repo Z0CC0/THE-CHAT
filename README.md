@@ -1,167 +1,167 @@
 <p align="center">
-  <img src="docs/finestra.png" alt="THE CHAT con una chat di Telegram aperta" width="100%">
+  <img src="docs/finestra.png" alt="THE CHAT with a Telegram chat open" width="100%">
 </p>
 
 <h1 align="center">THE CHAT</h1>
 
 <p align="center">
-  WhatsApp e Telegram in una sola finestra leggera.<br>
-  <b>La stessa app, nativa, su Windows e sul Mac.</b>
+  WhatsApp and Telegram in one light window.<br>
+  <b>The same native app on Windows and on the Mac.</b>
 </p>
 
 <p align="center">
-  <img alt="versione" src="https://img.shields.io/badge/versione-0.1.2-ff1f1f?style=flat-square">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-11%20completo-000?style=flat-square">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-15%2B%20completo-000?style=flat-square">
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-non%20supportato-555?style=flat-square">
-  <img alt="409 collaudi superati sul Mac" src="https://img.shields.io/badge/collaudi%20sul%20Mac-409%20verdi-000?style=flat-square">
-  <img alt="licenza" src="https://img.shields.io/badge/licenza-PolyForm%20Noncommercial-000?style=flat-square">
+  <img alt="Windows version" src="https://img.shields.io/badge/Windows%2011-0.1.3-ff1f1f?style=flat-square">
+  <img alt="Mac version" src="https://img.shields.io/badge/macOS%2015%2B-0.1.2-000?style=flat-square">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-not%20supported-555?style=flat-square">
+  <img alt="license" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-000?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Z0CC0/THE-CHAT/releases/latest"><b>Scarica</b></a> ·
-  <a href="#cosa-sa-fare">Cosa sa fare</a> ·
-  <a href="#quanto-pesa">Quanto pesa</a> ·
-  <a href="#installarla">Installarla</a> ·
-  <a href="#costruirla">Costruirla</a>
+  <a href="#installing-it"><b>Download</b></a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#how-much-it-weighs">How much it weighs</a> ·
+  <a href="#building-it">Building it</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 ---
 
 > [!WARNING]
-> App non ufficiale, non legata né a WhatsApp né a Telegram. **WhatsApp vieta le app non ufficiali e può bloccare il
-> numero**: se la usi, il rischio è tuo.
+> Unofficial app, not affiliated with WhatsApp or Telegram. **WhatsApp forbids unofficial apps and can ban your
+> number**: if you use it, the risk is yours.
 
-## Cos'è, e cosa non è
+## What it is, and what it is not
 
-L'ho fatta per me, per togliere dal computer le due app ufficiali e averne una sola, leggera.
+I made it for myself, to replace the two official apps on my computer with a single light one.
 
-**Non è una copia di WhatsApp o di Telegram.** Mancano diverse funzioni: alcune le ho lasciate fuori per tenerla
-leggera, altre perché non mi servivano. Se ti servono, le app ufficiali restano la scelta giusta.
+**It is not a copy of WhatsApp or Telegram.** Several features are missing: some I left out to keep it light, others
+because I did not need them. If you need them, the official apps are still the right choice.
 
-## Cosa sa fare
+The interface is in Italian only, for now.
 
-Vale per tutti e due i servizi e per tutti e due i sistemi, salvo dove è scritto.
+## What it does
 
-| C'è | Non c'è |
+It holds for both services and both systems, unless noted. **(W)** means Windows only, for now.
+
+| Yes | No |
 |---|---|
-| Chat private e gruppi, canali di Telegram, gruppi di Telegram divisi in argomenti | Chiamate e videochiamate |
-| Scrivere, rispondere, inoltrare, reagire, modificare, eliminare (per te o per tutti) | Cominciare una chat con chi non è nell'elenco, creare gruppi |
-| Foto, GIF, video e videomessaggi, visti nell'app; documenti; invio di file | Registrare videomessaggi |
-| Vocali e audio da ascoltare (anche a 1,5× e 2×); vocali da registrare | Sticker disegnati: si vedono come testo |
-| Pannello delle emoji, con la ricerca | Voto nei sondaggi: si legge la domanda |
-| Link che si aprono nel browser; copiare anche solo un pezzo di messaggio | Posizioni e contatti: si vede solo che ci sono |
-| Fissare messaggi e chat, archiviare, silenziare, segnare da leggere | Stati e canali di WhatsApp |
-| La storia fino al primo messaggio, la ricerca, le bozze, le spunte | Chat segrete di Telegram |
-| Avvisi di sistema, e «Resta collegato» a finestra chiusa | «Visualizza una volta»: si apre solo dal telefono |
-| Uscire da un gruppo, eliminare una chat | |
+| Private chats and groups, Telegram channels, Telegram groups split into topics | Calls and video calls |
+| Writing, replying, forwarding, reacting, editing, deleting (for you or for everyone) | Creating groups |
+| Photos, GIFs, videos and video messages, shown in the app; documents; sending files | Recording video messages |
+| Voice messages and audio, also at 1.5× and 2×; recording voice messages | Anything marked **(W)**, on the Mac |
+| Stickers, also animated, to see and send **(W)**. On WhatsApp: favourites, recent ones and those seen in chats | WhatsApp sticker packs installed on the phone |
+| Emoji panel with search; small, medium or large text **(W)** | Voting in polls: only the question is shown |
+| Search in chats; starting a chat from your contacts or a phone number, and finding Telegram users, groups and channels **(W)** | Pictures of the people found |
+| Joining public Telegram groups and channels **(W)**; leaving a group, deleting a chat | Joining from an invite link |
+| Links open in the browser; copying even a piece of a message | Locations and contacts: only a note that they are there |
+| Pinning messages and chats, archiving, muting, marking as unread | WhatsApp statuses and channels |
+| History back to the first message, drafts, read marks | Telegram secret chats |
+| System notifications, also with the window closed | "View once": it opens only on the phone |
 
-Si inoltra solo dentro lo stesso servizio. Di WhatsApp si vede la storia che manda il telefono, che può non essere completa.
+Forwarding works only within the same service. For WhatsApp you see the history sent by the phone, which may be
+incomplete; some old photos and videos are no longer available.
 
-## Schermate
+## Screenshots
 
 <table>
   <tr>
-    <td align="center"><img src="docs/whatsapp.png" width="420"><br><sub>WhatsApp: foto, link e vocali nella chat</sub></td>
-    <td align="center"><img src="docs/menu.png" width="420"><br><sub>Il menu del tasto destro su una foto</sub></td>
+    <td align="center"><img src="docs/whatsapp.png" width="420"><br><sub>WhatsApp: photos, links and voice messages in the chat</sub></td>
+    <td align="center"><img src="docs/menu.png" width="420"><br><sub>The right-click menu on a photo</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/emoji.png" width="420"><br><sub>Le emoji, da cercare per nome</sub></td>
-    <td align="center"><img src="docs/registra.png" width="420"><br><sub>Un vocale mentre si registra</sub></td>
+    <td align="center"><img src="docs/emoji.png" width="420"><br><sub>Emoji, searchable by name</sub></td>
+    <td align="center"><img src="docs/registra.png" width="420"><br><sub>A voice message being recorded</sub></td>
   </tr>
   <tr>
-    <td align="center" colspan="2"><img src="docs/impostazioni.png" width="420"><br><sub>Le impostazioni: cosa resta sul computer, e cosa può fare un'AI dal terminale</sub></td>
+    <td align="center" colspan="2"><img src="docs/impostazioni.png" width="420"><br><sub>Settings: what stays on the computer, and what an AI can do from the terminal</sub></td>
   </tr>
 </table>
 
-Prese dalla 0.1.2 sul Mac, con contatti e messaggi inventati.
+Taken from 0.1.2 on the Mac, with made-up contacts and messages.
 
-## Quanto pesa
-
-### Versione per Windows
-
-THE CHAT 0.1.2 misurata il 27/12/2026, le altre due il 26/12/2026, sullo stesso PC (Windows 11, Ryzen 9 9950X3D, 32 GB), con i
-miei account collegati, le finestre aperte e senza toccarle. THE CHAT tiene collegati **tutti e due** i servizi.
-
-| Windows | THE CHAT 0.1.2 | WhatsApp 2.2646 | Telegram Desktop 7.0.9 |
-|---|---|---|---|
-| Memoria impegnata | **51 MB** | 659 MB | 303 MB |
-| RAM usata solo da lei | **35 MB** | 425 MB | 173 MB |
-| Memoria della scheda video | **0 MB** | 133 MB | 16 MB |
-| Processi | 3 | 7 | **1** |
-| Processore, su un core | **0,2%** | 0,6% | 5,6% |
-| Spazio del programma | **81 MB** | 220 MB | 209 MB |
-
-Come leggerla:
-- THE CHAT e Telegram sono stati letti per un minuto, a partire da 40 secondi dopo l'avvio: il processore di Telegram comprende
-  quindi il lavoro dell'avvio. WhatsApp è stato letto una volta sola, un paio di minuti dopo averne aperto la finestra;
-- la 0.1.0 impegnava 48 MB: i 3 in più sono vocali, emoji e storia lunga;
-- col tempo cambia: dopo più di dieci ore Telegram impegnava 582 MB, ma solo 23 erano ancora nella RAM, perché Windows
-  sposta altrove ciò che non serve; il processore era sceso allo 0,4%;
-- è a riposo e con poche chat: scorrendo chat piene di foto i numeri salgono, per tutti;
-- le app ufficiali fanno più cose, e parte del loro peso viene da lì.
-
-### Versione per Mac
-
-THE CHAT 0.1.2 misurata il 27/12/2026 (M5, macOS 27): la sola finestra, a 1280×760 su uno schermo non Retina, con chat inventate.
-
-| Mac | THE CHAT 0.1.2 |
-|---|---|
-| Memoria, da ferma e dopo l'uso | **23 MB**, 28 al massimo |
-| Processore, su un core, da ferma | **0,5%** |
-| Processore, su un core, mentre si scorre | 25% |
-| Spazio del programma | **67 MB** |
-
-Motore e ponte di WhatsApp sono due processi a parte, non contati qui. La memoria è letta con `footprint` di macOS, che non conta
-come Windows: le due tabelle non si confrontano.
-
-## Installarla
-
-| Sistema | Cosa scaricare | Cosa funziona |
-|---|---|---|
-| **Windows** 11 | `THE-CHAT-0.1.2-installa.exe`, o `-portatile.zip` | Tutto |
-| **macOS** 15 o successivo, Apple Silicon | `THE-CHAT-0.1.2-mac.zip` | Tutto |
-| **Linux**, Mac con processore Intel | — | Non supportati |
-
-I file sono in [Releases](https://github.com/Z0CC0/THE-CHAT/releases/latest).
+## How much it weighs
 
 ### Windows
 
-- **`THE-CHAT-0.1.2-installa.exe`**: la mette in `%LOCALAPPDATA%\Programs\THE CHAT`, col collegamento sul desktop e nel
-  menu Start. Non chiede permessi di amministratore.
-- **`THE-CHAT-0.1.2-portatile.zip`**: si estrae dove vuoi e si apre `THE CHAT.exe`.
+THE CHAT 0.1.3 measured on 30 December 2026, the other two on 26 December 2026, on the same PC (Windows 11, Ryzen 9 9950X3D,
+32 GB), with real accounts connected, the windows open and left alone. THE CHAT keeps **both** services connected.
 
-Gli eseguibili non sono firmati: al primo avvio Windows può mostrare un avviso.
+| Windows | THE CHAT 0.1.3 | WhatsApp 2.2646 | Telegram Desktop 7.0.9 |
+|---|---|---|---|
+| Committed memory | **56 MB** | 659 MB | 303 MB |
+| RAM used only by it | **40 MB** | 425 MB | 173 MB |
+| Video card memory | **0 MB** | 133 MB | 16 MB |
+| Processes | 3 | 7 | **1** |
+| CPU, of one core | 0.7% | **0.6%** | 5.6% |
+| Disk space of the program | **83 MB** | 220 MB | 209 MB |
+
+How to read it:
+- THE CHAT and Telegram were read for one minute, shortly after start: Telegram's CPU includes its startup work. WhatsApp was
+  read once, a couple of minutes after opening its window;
+- the CPU depends on how much your chats move: with no news coming in, THE CHAT stays at 0%;
+- these are figures at rest: chats full of photos weigh more, for every app. In THE CHAT, scrolling through 40 stickers adds
+  about 8 MB; stickers can be turned off in the settings;
+- after more than ten hours Telegram had 582 MB committed but only 23 still in RAM, and its CPU was down to 0.4%;
+- the official apps do more, and part of their weight comes from that.
 
 ### Mac
 
-1. Estrai `THE-CHAT-0.1.2-mac.zip` e sposta `THE CHAT.app` in Applicazioni.
-2. Aprila. Non è autenticata da Apple, quindi la prima volta macOS la ferma: vai in Impostazioni di Sistema → Privacy e
-   sicurezza e premi «Apri comunque».
-3. Quando macOS lo chiede, permetti gli avvisi e, se registri vocali, il microfono.
+THE CHAT 0.1.2 measured on 27 December 2026 (M5, macOS 27): the window only, 1280×760 on a non-Retina display, with made-up chats.
 
-Sul Mac la registrazione dei vocali è stata provata finora solo con un microfono finto.
+| Mac | THE CHAT 0.1.2 |
+|---|---|
+| Memory, at rest and after use | **23 MB**, 28 at most |
+| CPU, of one core, at rest | **0.5%** |
+| CPU, of one core, while scrolling | 25% |
+| Disk space of the program | **67 MB** |
 
-### Collegare gli account
+The engine and the WhatsApp bridge are two separate processes, not counted here. Memory is read with macOS `footprint`, which
+does not count like Windows: the two tables cannot be compared.
 
-**Telegram**: servono `api_id` e `api_hash`, gratis su [my.telegram.org](https://my.telegram.org); poi numero e codice.
-**WhatsApp**: si inquadra un codice QR dal telefono, come per WhatsApp Web.
+## Installing it
 
-Per toglierla: esci dai due account dalle impostazioni, chiudi l'app, elimina la cartella e i collegamenti. Sul Mac: esci dai
-due account, chiudi con Cmd+Q, elimina `THE CHAT.app`, la cartella `~/Library/Application Support/THE CHAT` e la voce
-«THE CHAT» in Accesso Portachiavi.
+| System | What to download | Version |
+|---|---|---|
+| **Windows** 11 | [`THE-CHAT-0.1.3-installa.exe`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.3), or `-portatile.zip` | 0.1.3 |
+| **macOS** 15 or later, Apple Silicon | [`THE-CHAT-0.1.2-mac.zip`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.2) | 0.1.2 |
+| **Linux**, Macs with an Intel processor | — | Not supported |
 
-## I tuoi dati
+### Windows
 
-Restano sul PC, nella cartella `data` accanto al programma; sul Mac in `~/Library/Application Support/THE CHAT`. Gli archivi
-delle chat sono cifrati, con le chiavi protette dal tuo account di Windows, o dal Portachiavi del Mac: le protegge da chi non
-entra col tuo account, non dai programmi che ci girano. Foto e file scaricati no, e nemmeno
-il registro delle azioni, che riporta i nomi delle chat ma non i messaggi. Nessun server mio, nessuna statistica: l'app
-parla solo con WhatsApp e Telegram.
+- **`THE-CHAT-0.1.3-installa.exe`**: installs it in `%LOCALAPPDATA%\Programs\THE CHAT`, with a shortcut on the desktop and in
+  the Start menu. It does not ask for administrator rights.
+- **`THE-CHAT-0.1.3-portatile.zip`**: extract it wherever you like and open `THE CHAT.exe`.
 
-## Da terminale
+The executables are not signed: Windows may show a warning the first time.
 
-Tutto ciò che si fa dalla finestra è anche un comando, per script e assistenti AI:
+### Mac
+
+1. Extract `THE-CHAT-0.1.2-mac.zip` and move `THE CHAT.app` to Applications.
+2. Open it. It is not notarized by Apple, so macOS blocks it the first time: go to System Settings → Privacy & Security and
+   press "Open Anyway".
+3. When macOS asks, allow notifications and, if you record voice messages, the microphone.
+
+On the Mac, voice recording has only been tested with a fake microphone so far.
+
+### Connecting your accounts
+
+**Telegram**: you need `api_id` and `api_hash`, free at [my.telegram.org](https://my.telegram.org); then your number and the code.
+**WhatsApp**: scan a QR code with your phone, as for WhatsApp Web.
+
+To remove it: log out of both accounts from the settings, close the app, delete the folder and the shortcuts. On the Mac: log out
+of both accounts, quit with Cmd+Q, delete `THE CHAT.app`, the folder `~/Library/Application Support/THE CHAT` and the
+"THE CHAT" entry in Keychain Access.
+
+## Your data
+
+It stays on your PC, in the `data` folder next to the program; on the Mac in `~/Library/Application Support/THE CHAT`. The chat
+archives are encrypted, with keys protected by your Windows account or by the Mac Keychain: this protects them from people who
+do not log in as you, not from programs running as you. Downloaded photos and files are not encrypted, and neither is the action
+log, which holds chat names but not messages. No server of mine, no statistics: the app talks only to WhatsApp and Telegram.
+
+## From the terminal
+
+Everything the window does is also a command, for scripts and AI assistants:
 
 ```
 .\thechat.cmd commands
@@ -169,53 +169,55 @@ Tutto ciò che si fa dalla finestra è anche un comando, per script e assistenti
 .\thechat.cmd messaggi.bozza chat="Sara Esempio" testo="Arrivo alle 8"
 ```
 
-Di serie da lì si leggono le chat e si preparano bozze, ma **non si invia niente**: l'invio si accende solo dalla
-finestra. La lettura si spegne per ogni servizio, dalle impostazioni. Attenzione: ciò che fai leggere a un'AI arriva a
-chi la fornisce, e i [termini dell'API di Telegram](https://core.telegram.org/api/terms) limitano l'uso dei dati con
-sistemi di AI. I dettagli sono in [AGENTS.md](AGENTS.md).
+By default you can read chats and prepare drafts from there, but **nothing can be sent**: sending is turned on only from the
+window. Reading can be turned off for each service, in the settings. Beware: what you let an AI read reaches whoever provides
+it, and the [Telegram API terms](https://core.telegram.org/api/terms) limit the use of data with AI systems. Details are in
+[AGENTS.md](AGENTS.md).
 
-## Costruirla
+## Building it
 
-**Windows.** Servono Rust, Go, Python e Visual Studio con CMake e vcpkg. Da Git Bash:
+**Windows.** You need Rust, Go, Python and Visual Studio with CMake and vcpkg. From Git Bash:
 
 ```
-sh strumenti/tdlib.sh /c/td          # una volta sola: compila TDLib
-sh strumenti/costruisci.sh finta     # l'app, più i servizi finti per le prove
-python prove/prova.py                # Telegram finto
-python prove/due.py                  # i due servizi insieme
-python prove/scelta.py               # il testo scelto col mouse, nella finestra
-python prove/audio.py                # vocali, link e non letti, nella finestra
-python prove/fissa.py                # i messaggi fissati, nella finestra
-python prove/storia.py               # la storia lunga e le reazioni, nella finestra
-python prove/faccine.py              # il pannello delle emoji, nella finestra
-python strumenti/pacco.py            # installatore e zip, in target/pacco
+sh strumenti/tdlib.sh /c/td          # once: builds TDLib
+sh strumenti/costruisci.sh finta     # the app, plus the fake services for the tests
+python prove/prova.py                # fake Telegram
+python prove/due.py                  # both services together
+python prove/scelta.py               # selecting text with the mouse
+python prove/audio.py                # voice messages, links and unread counts
+python prove/fissa.py                # pinned messages
+python prove/storia.py               # long history and reactions
+python prove/faccine.py              # the emoji panel
+python prove/cerca.py                # contact search and joining groups
+python prove/figure.py               # stickers, text size and files that are gone
+python strumenti/pacco.py            # installer and zip, in target/pacco
 ```
 
-**Mac.** Il codice sta nel ramo `macos`, che ha la stessa finestra di Windows più ciò che serve a macOS. Servono Xcode e [Homebrew](https://brew.sh):
+**Mac.** The code is in the `macos` branch, with the same window as Windows plus what macOS needs. You need Xcode and [Homebrew](https://brew.sh):
 
 ```
 git clone -b macos https://github.com/Z0CC0/THE-CHAT && cd THE-CHAT
 brew install rust go cmake openssl@3 python@3.13
-sh strumenti/tdlib-mac.sh /tmp/td    # una volta sola: compila TDLib, una ventina di minuti
-macos/costruisci.sh finta installa   # l'app in Applicazioni, più i servizi finti per le prove
-python3.13 prove/due.py              # i due servizi insieme
-python3.13 prove/finestra.py         # la finestra, fuori dallo schermo
+sh strumenti/tdlib-mac.sh /tmp/td    # once: builds TDLib, about twenty minutes
+macos/costruisci.sh finta installa   # the app in Applications, plus the fake services for the tests
+python3.13 prove/due.py              # both services together
+python3.13 prove/finestra.py         # the window, off screen
 ```
 
-L'app costruita sul proprio Mac si apre con un clic. Non è autenticata da Apple: copiata su un altro, va sbloccata in
-Impostazioni di Sistema → Privacy e sicurezza.
+An app built on your own Mac opens with a click. It is not notarized by Apple: copied to another Mac, it must be allowed in
+System Settings → Privacy & Security.
 
-La finestra è in Rust con [Slint](https://slint.dev), e il motore è lo stesso su Windows e sul Mac. Nel ramo `macos` c'è anche quella di prima, in SwiftUI: `macos/costruisci.sh nativa`.
-Telegram passa da [TDLib](https://github.com/tdlib/td), WhatsApp da [whatsmeow](https://github.com/tulir/whatsmeow), in un processo a parte scritto in Go.
+The window is written in Rust with [Slint](https://slint.dev), and the engine is the same on Windows and on the Mac.
+Telegram goes through [TDLib](https://github.com/tdlib/td), WhatsApp through [whatsmeow](https://github.com/tulir/whatsmeow), in a separate process written in Go.
 
-## Licenza
+## License
 
-La licenza è la [PolyForm Noncommercial 1.0.0 con condizioni aggiuntive](LICENSE): si può usare, copiare con un fork e modificare per
-scopi non commerciali, il credito a Z0CC0 è obbligatorio e non si può vendere. Le versioni fino alla 0.1.2 restano sotto MIT, e così il
-codice della cartella [`whatsapp`](whatsapp/LICENSE). Le librerie hanno ognuna la sua: i testi sono in `LICENZE-TERZI.txt`, dentro il
-pacchetto (sul Mac in `THE CHAT.app/Contents/Resources`). In particolare `thechat-whatsapp` contiene
-[libsignal](https://github.com/tulir/libsignal-protocol-go), che è GPL-3.0: quell'eseguibile si distribuisce secondo la GPL-3.0.
+[PolyForm Noncommercial 1.0.0 with additional terms](LICENSE): you may use, fork and change it for noncommercial purposes, credit
+to Z0CC0 is required, and it may not be sold. Versions up to 0.1.2 stay under MIT, and so does the code in the
+[`whatsapp`](whatsapp/LICENSE) folder. Each library has its own license: the texts are in `LICENZE-TERZI.txt`, inside the package
+(on the Mac in `THE CHAT.app/Contents/Resources`). In particular `thechat-whatsapp` contains
+[libsignal](https://github.com/tulir/libsignal-protocol-go), which is GPL-3.0: that executable is distributed under the GPL-3.0.
 
-WhatsApp e Telegram sono marchi dei rispettivi proprietari.
+WhatsApp and Telegram are trademarks of their respective owners.
 
 <a href="https://slint.dev"><img alt="Made with Slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" height="50"></a>

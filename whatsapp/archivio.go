@@ -34,7 +34,7 @@ create index if not exists messaggio_scade on messaggio(scade) where scade > 0;
 create table if not exists reazione(chat integer not null, wid text not null, autore integer not null, emoji text not null, primary key(chat, wid, autore)) without rowid;
 create table if not exists file(id integer primary key, chat integer not null, wid text not null, genere text not null, nome text not null, mime text not null, byte integer not null, largo integer not null,
  alto integer not null, percorso text not null, via text not null, chiave blob, sha blob, sha_cifrato blob);
-create table if not exists scelta(nome text primary key, valore text not null) without rowid;`
+create table if not exists scelta(nome text primary key, valore text not null) without rowid;` + tavolaSticker
 
 func indirizzo(file, chiave string, altro string) string {
 	return "file:" + strings.ReplaceAll(strings.ReplaceAll(file, "\\", "/"), "%", "%25") + "?vfs=adiantum&hexkey=" + chiave +

@@ -12,7 +12,7 @@ export component Detto {
                 border-radius: Tema.raggio-p;
                 HorizontalLayout {
                     padding: 9px;
-                    Text { text: root.testo; color: Tema.testo; font-size: 12px; font-weight: 500; wrap: word-wrap; max-width: 340px; }
+                    Text { text: root.testo; color: Tema.testo; font-size: 12px * Tema.k; font-weight: 500; wrap: word-wrap; max-width: 340px; }
                 }
             }
         }
@@ -22,14 +22,14 @@ export component Detto {
 /// Quanti non letti, in rosso.
 export component Contatore inherits Rectangle {
     in property <int> numero;
-    width: max(18px, scritta.preferred-width + 10px);
-    height: 18px;
-    border-radius: 9px;
+    width: max(self.height, scritta.preferred-width + 10px);
+    height: 18px * max(1, Tema.k);
+    border-radius: self.height / 2;
     background: Tema.rosso;
     scritta := Text {
         text: root.numero > 99 ? "99+" : root.numero;
         color: Tema.bianco;
-        font-size: 10.5px;
+        font-size: 10.5px * Tema.k;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -83,7 +83,7 @@ export component Campo inherits Rectangle {
         campo := TextInput {
             text <=> root.testo;
             color: Tema.testo;
-            font-size: 14px;
+            font-size: 14px * Tema.k;
             vertical-alignment: center;
             single-line: true;
             input-type: root.segreto ? password : text;
@@ -93,7 +93,7 @@ export component Campo inherits Rectangle {
             edited => { root.cambiato(self.text); }
         }
     }
-    if root.testo == "": Text { x: 14px; text: root.segnaposto; color: Tema.testo-spento; font-size: 14px; vertical-alignment: center; }
+    if root.testo == "": Text { x: 14px; text: root.segnaposto; color: Tema.testo-spento; font-size: 14px * Tema.k; vertical-alignment: center; }
 }
 
 /// Il tasto: rosso se e' quello principale, altrimenti col filo.
@@ -109,7 +109,7 @@ export component Tasto inherits Rectangle {
     border-color: tocco.has-hover ? Tema.filo : Tema.filo-scatola;
     background: root.principale ? (tocco.has-hover ? Tema.rosso-sopra : Tema.rosso) : transparent;
     opacity: root.fermo ? 0.35 : 1;
-    detto := Text { text: root.scritta; color: Tema.bianco; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    detto := Text { text: root.scritta; color: Tema.bianco; font-size: 13px * Tema.k; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     tocco := TouchArea { enabled: !root.fermo; mouse-cursor: pointer; clicked => { root.premuto(); } }
 }
 
@@ -124,5 +124,5 @@ export component Tondo inherits Rectangle {
     border-radius: 18px;
     background: Tema.velo-14;
     if root.ha-foto: Image { source: root.foto; width: 100%; height: 100%; image-fit: cover; }
-    if !root.ha-foto: Text { text: root.iniziali; color: Tema.grigio-c7; font-size: 12.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    if !root.ha-foto: Text { text: root.iniziali; color: Tema.grigio-c7; font-size: 12.5px * Tema.k; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
 }

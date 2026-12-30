@@ -377,6 +377,7 @@ impl Motore {
         let _turno = prendi(&self.turno);
         let (mut ctx, saltati) = self.contesto(corpo);
         let prima = ctx.impostazioni.clone();
+        let prima_richiesti = ctx.modello.richiesti.clone();
         let limite = corpo.get("limit").and_then(Value::as_integer).map_or(A::LIMIT, |n| n.max(0) as usize);
         let vuoto = Object::new();
         let esito = match (script, id) {
@@ -392,6 +393,7 @@ impl Motore {
             if x.1 && !vero(corpo, "dry_run") {
                 C::commit(&mut ctx, &self.cartella, &prima)?;
                 if ctx.da_aprire.is_some() { *prendi(&self.da_aprire) = ctx.da_aprire }
+                { let mut m = prendi(&self.modello); m.cercate.extend(&ctx.modello.cercate); let nuovi: Vec<i64> = ctx.modello.richiesti.difference(&prima_richiesti).copied().collect(); m.richiesti.extend(nuovi); }
                 if x.0.iter().any(|r| r.0 == "file.svuota") { prendi(&self.chiesti).clear() }
                 if prima.vale("tieni_file") && !ctx.impostazioni.vale("tieni_file") { self.pulisci(prendi(&self.guardata).0.0) }
                 prendi(&self.modello).revisione += 1;
@@ -487,21 +489,28 @@ impl Motore {
             let perno = numero("perno");
             let C::Pezzo { messaggi, cima, fondo, guasto } = match &ctx.td[servizio_di(c.id)] { Some(td) => C::attorno(td, m, c.id, quale, quanti, perno), None => C::Pezzo { cima: true, fondo: true, ..Default::default() } };
             let guasto = guasto.map(|e| e.testo);
+            let mut messaggi = messaggi;
+            // spenti: restano una parola, e non si scarica ne' si disegna niente
+            if !ctx.impostazioni.vale("sticker") { for m in messaggi.iter_mut().filter(|m| m.tipo == "sticker") { m.file = None } }
             if ctx.impostazioni.vale("scarica_foto") { self.scarica_per_vedere(messaggi.iter().filter_map(|m| {
                 let f = m.file.as_ref()?;
+                if m.tipo == "sticker" { return None }
                 if m.tipo == "foto" { return f.percorso.is_none().then_some(f.id) }
                 f.miniatura.as_ref().filter(|x| x.1.is_none()).map(|x| x.0)
             })) }
+            // pesano poco: gli sticker si vedono sempre
+            self.scarica_per_vedere(messaggi.iter().filter(|m| m.tipo == "sticker").filter_map(|m| m.file.as_ref()).filter(|f| f.percorso.is_none()).map(|f| f.id));
             self.chiedi_fissati(c.id, quale);
             let fissati: Vec<Object> = m.fissati.get(&(c.id, quale)).into_iter().flatten().map(|x| Object::new().with("id", x.id).with("testo", x.in_breve())).collect();
             let o = C::forma_chat(&ctx, c).with("fissati", fissati);
             let o = match a { Some(a) => o.with("nome", &a.nome).with("bozza", &a.bozza).with("non_letti", a.non_letti), None => o };
-            o.with("chat", c.id).with("argomento", quale).with("foto", c.foto.as_ref().and_then(|f| f.percorso.clone())).with("sotto", if a.is_some() { format!("in {}", c.titolo) } else { m.sotto(c, ctx.adesso) }).with("errore", guasto).with("perno", perno).with("cima", cima).with("fondo", fondo).with("messaggi", messaggi.iter().map(|x| {
+            o.with("chat", c.id).with("unisciti", m.da_unirsi(c)).with("argomento", quale).with("foto", c.foto.as_ref().and_then(|f| f.percorso.clone())).with("sotto", if a.is_some() { format!("in {}", c.titolo) } else { m.sotto(c, ctx.adesso) }).with("errore", guasto).with("perno", perno).with("cima", cima).with("fondo", fondo).with("messaggi", messaggi.iter().map(|x| {
                 let gruppo = c.genere == crate::telegram::Genere::Gruppo && !x.mio;
                 C::forma_messaggio(x, ctx.adesso).with("mio", x.mio).with("solo_ora", ora::ora(x.data)).with("giorno", ora::giorno(x.data, ctx.adesso)).with("nome", if gruppo { x.autore.as_str() } else { "" })
                     .with("modificato", x.modificato).with("file_id", x.file.as_ref().map(|f| f.id)).with("percorso", x.file.as_ref().and_then(|f| f.percorso.clone()))
                     .with("miniatura", x.file.as_ref().and_then(|f| f.miniatura.as_ref()?.1.clone())).with("byte", x.file.as_ref().map(|f| f.byte)).with("percento", x.file.as_ref().and_then(|f| f.percento))
                     .with("secondi", x.file.as_ref().map(|f| f.secondi)).with("largo", x.file.as_ref().map(|f| f.largo)).with("alto", x.file.as_ref().map(|f| f.alto))
+                    .with("guasto", x.file.as_ref().map(|f| f.guasto.as_str()).filter(|g| !g.is_empty())).with("guasto_giro", x.file.as_ref().map(|f| f.guasto_giro))
                     .with("mini", x.file.as_ref().map(|f| f.mini.as_str()).filter(|m| !m.is_empty()))
             }).collect::<Vec<_>>())
         });
@@ -511,7 +520,7 @@ impl Motore {
             let nome = if q == TELEGRAM && s.accesso == Accesso::Spento && ctx.td[q].is_none() { Accesso::Parametri.nome() } else if q == WHATSAPP && matches!(s.accesso, Accesso::Spento | Accesso::Chiuso) && ctx.td[q].is_none() { Accesso::Qr.nome() } else { s.accesso.nome() };
             Object::new().with("nome", NOMI[q]).with("accesso", nome).with("pronto", s.accesso == Accesso::Pronto).with("rete", s.collegato).with("suggerimento", &s.suggerimento).with("codice", &s.codice)
         }).collect();
-        Object::new().with("revisione", m.revisione as i64).with("servizi", servizi).with("chat", elenco).with("argomenti", argomenti).with("aperta", aperta).with("settings", ctx.impostazioni.oggetto())
+        Object::new().with("revisione", m.revisione as i64).with("servizi", servizi).with("chat", elenco).with("argomenti", argomenti).with("aperta", aperta).with("manca", (numero("chat") != 0 && !m.chat.contains_key(&numero("chat"))).then(|| numero("chat"))).with("settings", ctx.impostazioni.oggetto())
     }
 
     /// La finestra dice quale chat mostra, e se la persona la sta guardando: quando cambia, non di continuo.
@@ -527,7 +536,8 @@ impl Motore {
             if prima != 0 && !dati::leggi_impostazioni(&self.cartella).0.vale("tieni_file") { self.pulisci(chat) }
         }
         self.online();
-        self.novita_per_la_finestra()
+        // la chat da aprire la da' solo /attendi: qui la finestra non la guarda, e andrebbe persa
+        Object::new().with("ok", true)
     }
 
     /// WhatsApp ci vede online solo mentre la persona guarda una sua chat: da online il telefono smette di avvisare.
@@ -611,6 +621,14 @@ impl Motore {
         Object::new().with("ok", true)
     }
 
+    /// Scarica un file e aspetta che ci sia: serve agli sticker del pannello, che non stanno in un messaggio.
+    fn file(&self, corpo: &Object) -> Object {
+        let td = corpo.get("file_id").and_then(Value::as_integer).and_then(|f| self.di(f));
+        let r = td.zip(corpo.get("file_id").cloned()).and_then(|(td, f)| td.domanda(chiedi("downloadFile").with("file_id", f).with("priority", 16i64).with("offset", 0i64).with("limit", 0i64).with("synchronous", true), Duration::from_secs(70)).ok());
+        let percorso = r.as_ref().and_then(|f| f.get("local")).and_then(Value::as_object).and_then(|l| l.get("path")).and_then(Value::as_str).unwrap_or("").to_string();
+        Object::new().with("ok", !percorso.is_empty()).with("percorso", percorso)
+    }
+
     /// Comincia a scaricare un file, o smette. Non aspetta: a che punto e' lo dice la vista.
     fn scarica(&self, corpo: &Object) -> Object {
         let td = corpo.get("file_id").and_then(Value::as_integer).and_then(|f| self.di(f));
@@ -643,7 +661,7 @@ impl Motore {
         // una pagina aperta in un browser non deve poter comandare il motore
         if !["127.0.0.1", "localhost"].contains(&host.rsplit_once(':').map_or(host, |x| x.0)) { return Err(Rifiuto(403, "only requests to 127.0.0.1 or localhost are answered".into())) }
         if metodo == "GET" && via == "/status" { return Ok(self.stato()) }
-        if metodo != "POST" || !["/commands", "/inspect", "/accesso", "/vista", "/letti", "/ascoltato", "/emoji", "/scarica", "/revisione", "/attendi", "/spegni"].contains(&via) { return Err(Rifiuto(404, format!("no {metodo} {via} here; there is: {VIE}"))) }
+        if metodo != "POST" || !["/commands", "/inspect", "/accesso", "/vista", "/letti", "/ascoltato", "/emoji", "/scarica", "/file", "/revisione", "/attendi", "/spegni"].contains(&via) { return Err(Rifiuto(404, format!("no {metodo} {via} here; there is: {VIE}"))) }
         if !contenuto.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json") { return Err(Rifiuto(415, "a POST needs Content-Type: application/json".into())) }
         let Some(Ok(Value::Object(o))) = dati::in_testo(corpo.to_vec()).map(|t| json::parse(&t)) else { return Err(Rifiuto(400, "the body is not a JSON object".into())) };
         Ok(match via {
@@ -654,6 +672,7 @@ impl Motore {
             "/letti" => self.letti(&o),
             "/ascoltato" => self.ascoltato(&o),
             "/emoji" => self.emoji(&o),
+            "/file" => self.file(&o),
             "/scarica" => self.scarica(&o),
             "/revisione" => self.revisione(&o),
             "/attendi" => self.attendi(&o),

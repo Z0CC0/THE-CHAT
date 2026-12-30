@@ -35,6 +35,12 @@ type Traffico struct {
 	esito  error
 }
 
+// guasto: perche' l'ultimo scaricamento non e' riuscito; `giro` cresce, cosi' si distingue da quello di prima.
+type guasto struct {
+	giro  int64
+	testo string
+}
+
 type Estratto struct {
 	tipo, testo string
 	contesto    *waE2E.ContextInfo
@@ -108,9 +114,10 @@ func estrai(m *waE2E.Message) *Estratto {
 		}
 		return estrai(m.EditedMessage.GetMessage())
 	case m.StickerMessage != nil:
-		return di("sticker", "", m.StickerMessage.GetContextInfo())
-	case m.LottieStickerMessage != nil:
-		return di("sticker", "", nil)
+		x := m.StickerMessage
+		return media("sticker", x, "", "", x.GetWidth(), x.GetHeight(), nil)
+	case m.LottieStickerMessage != nil: // un disegno vettoriale, dentro un involucro suo
+		return estrai(m.LottieStickerMessage.GetMessage())
 	case m.LocationMessage != nil:
 		return di("posizione", "", m.LocationMessage.GetContextInfo())
 	case m.LiveLocationMessage != nil:
@@ -153,7 +160,7 @@ func citabile(m *waE2E.Message) []byte {
 
 func estensione(m string) string {
 	m, _, _ = strings.Cut(m, ";")
-	if e, c := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4", "audio/ogg": ".ogg", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/aac": ".aac"}[strings.TrimSpace(m)]; c {
+	if e, c := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4", "audio/ogg": ".ogg", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/aac": ".aac", "application/was": ".was"}[strings.TrimSpace(m)]; c {
 		return e
 	}
 	if v, _ := mime.ExtensionsByType(m); len(v) > 0 {
@@ -167,7 +174,7 @@ var generi = map[string]struct {
 	mms  string
 }{
 	"foto": {whatsmeow.MediaImage, "image"}, "video": {whatsmeow.MediaVideo, "video"}, "gif": {whatsmeow.MediaVideo, "video"}, "videomessaggio": {whatsmeow.MediaVideo, "video"},
-	"audio": {whatsmeow.MediaAudio, "audio"}, "vocale": {whatsmeow.MediaAudio, "ptt"}, "file": {whatsmeow.MediaDocument, "document"},
+	"audio": {whatsmeow.MediaAudio, "audio"}, "vocale": {whatsmeow.MediaAudio, "ptt"}, "file": {whatsmeow.MediaDocument, "document"}, "sticker": {whatsmeow.MediaImage, "image"},
 }
 
 // ---- scaricare
@@ -228,6 +235,7 @@ func (p *Ponte) scarica(id int64) (*Traffico, error) {
 	if f.Via == "" || len(f.Chiave) == 0 {
 		return nil, Guasto{404, "questo file non si può più scaricare"}
 	}
+	p.guasti[id] = guasto{giro: p.guasti[id].giro}
 	ctx, ferma := context.WithCancel(sfondo)
 	t := &Traffico{ferma: ferma, finito: make(chan struct{})}
 	p.traffico[id] = t
@@ -236,6 +244,7 @@ func (p *Ponte) scarica(id int64) (*Traffico, error) {
 		fine := make(chan struct{})
 		go p.racconta(f, t, fine)
 		dove, e := p.prendi(ctx, f, t)
+		fermato := ctx.Err() != nil
 		close(fine)
 		ferma()
 		p.mu.Lock()
@@ -245,6 +254,8 @@ func (p *Ponte) scarica(id int64) (*Traffico, error) {
 			if p.db != nil {
 				p.salvaFile(f)
 			}
+		} else if !fermato {
+			p.guasti[id] = guasto{p.guasti[id].giro + 1, e.Error()}
 		}
 		if p.db != nil {
 			p.diFile(f)
@@ -296,8 +307,13 @@ func (p *Ponte) prendi(ctx context.Context, f *File, t *Traffico) (string, error
 	}
 	e = p.rete.DownloadMediaWithPathToFile(ctx, f.Via, f.ShaCifra, f.Sha, f.Chiave, g.tipo, g.mms, false, contato{x, t})
 	if errors.Is(e, whatsmeow.ErrMediaDownloadFailedWith403) || errors.Is(e, whatsmeow.ErrMediaDownloadFailedWith404) || errors.Is(e, whatsmeow.ErrMediaDownloadFailedWith410) {
-		// il server l'ha gia' buttato: si chiede al telefono di ricaricarlo
-		if e = p.richiama(ctx, f); e == nil {
+		// spesso e' scaduto solo l'indirizzo, e il server ne da' uno nuovo; se il file non c'e' piu' lo ricarica il telefono
+		if via, _ := p.rete.Ritrova(ctx, f.ShaCifra, g.mms); via != "" {
+			f.Via, e = via, nil
+		} else {
+			e = p.richiama(ctx, f)
+		}
+		if e == nil {
 			x.Truncate(0)
 			x.Seek(0, io.SeekStart)
 			t.fatti.Store(0)
@@ -325,6 +341,13 @@ func (p *Ponte) richiama(ctx context.Context, f *File) error {
 	p.attese[f.WID] = attesa
 	p.mu.Unlock()
 	defer func() { p.mu.Lock(); delete(p.attese, f.WID); p.mu.Unlock() }()
+	if f.Chat == 0 && f.Genere == "sticker" {
+		if g := p.gemello(f); g != nil && p.richiama(ctx, g) == nil {
+			f.Via, f.Chiave, f.ShaCifra = g.Via, g.Chiave, g.ShaCifra
+			return nil
+		}
+		return p.richiamaSticker(ctx, f)
+	}
 	if m == nil || c == nil {
 		return Guasto{404, "il messaggio non c'è più"}
 	}
@@ -336,8 +359,14 @@ func (p *Ponte) richiama(ctx context.Context, f *File) error {
 	select {
 	case r := <-attesa:
 		d, e := whatsmeow.DecryptMediaRetryNotification(r, f.Chiave)
-		if e != nil || d.GetResult() != waMmsRetry.MediaRetryNotification_SUCCESS {
+		if errors.Is(e, whatsmeow.ErrMediaNotAvailableOnPhone) || e == nil && d.GetResult() == waMmsRetry.MediaRetryNotification_NOT_FOUND {
 			return Guasto{404, "il file non c'è più nemmeno sul telefono"}
+		}
+		if e != nil {
+			return Guasto{502, "il telefono non riesce a rimandare questo file: " + e.Error()}
+		}
+		if d.GetResult() != waMmsRetry.MediaRetryNotification_SUCCESS {
+			return Guasto{502, "il telefono non riesce a rimandare questo file (" + d.GetResult().String() + ")"}
 		}
 		f.Via = d.GetDirectPath()
 		return nil

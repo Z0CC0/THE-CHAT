@@ -18,9 +18,15 @@ export struct VoceChat {
     foto: image,
 }
 
+/// Qualcuno trovato cercando, con cui non c'e' una chat nell'elenco. `titolo` sta sopra il primo di ogni gruppo.
+export struct VoceTrovata { id: string, nome: string, iniziali: string, sotto: string, titolo: string }
+
 export struct Faccina { segno: string, nome: string }
 export struct RigaEmoji { titolo: string, emoji: [Faccina] }
 export struct GruppoEmoji { segno: string, nome: string, riga: int }
+
+/// Uno sticker nel pannello.
+export struct VoceSticker { emoji: string, foto: image }
 
 /// Un pezzo di riga occupato da un link.
 export struct Tratto { x: length, y: length, largo: length, link: string }
@@ -42,6 +48,7 @@ export struct Messaggio {
     durata: string,       // quanto dura, o a che punto e' lo scaricamento
     si-vede: bool,        // foto, video o gif: ha un riquadro suo
     rapporto: float,      // altezza / larghezza di quel riquadro
+    sticker: int,         // il suo posto in `Stato.sticker`; -1: non e' uno sticker
     segno: string,        // GIF, ▶, o a che punto e' lo scaricamento
     ha-foto: bool,
     foto: image,
@@ -97,6 +104,21 @@ export global Stato {
     in-out property <string> ancora;                 // il messaggio che deve restare fermo mentre arrivano gli altri
     callback piu-nuovi();
     callback in-fondo();
+    // gli sticker delle chat: il quadro di adesso, uno per posto. Stanno fuori dai messaggi, che cosi' non si ridisegnano a ogni quadro
+    in property <[image]> sticker;
+    in-out property <length> alta;                       // quanto e' alta la finestra
+    callback sticker-si-vede(string, bool);
+    // e quelli del pannello
+    in-out property <bool> sticker-aperti;           // il pannello mostra gli sticker, non le emoji
+    in property <[string]> sticker-pacchetti;
+    in property <int> sticker-pacchetto;
+    in property <[VoceSticker]> sticker-elenco;
+    in property <string> sticker-detto;              // al posto dell'elenco: sta arrivando, o non ce ne sono
+    callback sticker-carica(int);                    // un pacchetto
+    callback sticker-righe(int, int);                // da quale, fino a quale si vedono
+    callback sticker-manda(int);
+    in property <string> testi: "medio";             // piccolo | medio | grande
+    callback testi-cambia(string);
     // il pannello delle emoji
     in property <bool> emoji-aperta;
     in-out property <string> emoji-cercata;
@@ -115,6 +137,8 @@ export global Stato {
     in property <string> aperta-nome;
     in property <string> aperta-iniziali;
     in property <string> aperta-sotto;
+    in property <string> unisciti;                   // letta da fuori: "si" ci si puo' unire, "chiesto" si aspetta un si'
+    callback unisciti-via();
     in property <bool> aperta-ha-foto;
     in property <image> aperta-foto;
     in property <[Messaggio]> messaggi;
@@ -154,6 +178,7 @@ export global Stato {
     in property <float> visore-punto;                // da 0 a 1
     in property <string> visore-tempo;
     in property <bool> scarica-foto: true;
+    in property <bool> con-sticker: true;
     in property <bool> tieni-file: true;
     in property <string> spazio;                     // quanto occupano i file
     in property <string> avviso;                     // un errore, in basso, per qualche secondo
@@ -189,6 +214,8 @@ export global Stato {
     callback visore-vai(int);
     callback visore-cosa(string);
     callback cerca(string);
+    in property <[VoceTrovata]> trovati;
+    callback apri-trovato(string);
     callback invia(string);
     callback chiudi();
     callback su-chat(string, string, bool);          // chat, cosa, valore

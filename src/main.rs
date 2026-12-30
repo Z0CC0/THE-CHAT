@@ -23,6 +23,7 @@ mod filmato;
 mod microfono;
 mod prove;
 mod sistema;
+mod sticker;
 
 /// Quanti messaggi si chiedono aprendo una chat, e ogni volta che si sale.
 const PAGINA: usize = 40;
@@ -30,6 +31,19 @@ const PAGINA: usize = 40;
 const FINESTRA: usize = 120;
 
 type Pixel = SharedPixelBuffer<slint::Rgba8Pixel>;
+
+/// Quante volte si muove uno sticker prima di fermarsi: sempre in moto terrebbe sveglio il processore. Un clic lo fa ripartire.
+const GIRI: usize = 3;
+/// Il lato di uno sticker nella chat e nel pannello, come in `ui/`.
+const LATO_STICKER: (f32, f32) = (168.0, 74.0);
+
+/// Uno sticker della chat aperta: il suo posto in `Stato.sticker`, e se si vede e si muove.
+#[derive(Default)]
+struct Figura { posto: usize, percorso: String, si_vede: bool, /* si e' fermato perche' la finestra non era davanti */ interrotto: bool, moto: Option<Arc<AtomicBool>> }
+
+/// Un file che la persona ha chiesto: cosa farne quando arriva, quale guasto si conosceva gia', e se lo si e' visto scendere.
+#[derive(Clone, Copy)]
+struct Atteso { id: i64, fine: Fine, giro: i64, visto: bool }
 
 /// Cio' che si sta facendo sopra la casella.
 #[derive(Clone, PartialEq)]
@@ -56,6 +70,10 @@ struct Finestra {
     /// Il codice QR disegnato adesso.
     codice: String,
     voci: Vec<VoceChat>,
+    /// Chi il motore ha trovato cercando, e quale ricerca e' (cambia a ogni lettera).
+    trovati: Vec<Object>,
+    trovate: Vec<VoceTrovata>,
+    cerca_giro: u64,
     messaggi: Vec<Messaggio>,
     /// Le righe che la finestra mostra: si toccano una per una, cosi' un messaggio che arriva non toglie il testo scelto.
     righe: Rc<VecModel<Messaggio>>,
@@ -72,7 +90,14 @@ struct Finestra {
     /// Da dove si e' entrati in un gruppo: li' riporta la freccia.
     prima: Luogo,
     /// I file che la persona ha chiesto e non sono ancora arrivati.
-    attesi: Vec<(i64, Fine)>,
+    attesi: Vec<Atteso>,
+    figure: HashMap<i64, Figura>,
+    quadri: Rc<VecModel<slint::Image>>,
+    /// Il pannello degli sticker: i pacchetti, cio' che si vede (id e percorso), cosa si e' gia' chiesto, e quale elenco e' (cambia a ogni caricamento).
+    pacchetti: Vec<Option<i64>>,
+    elenco: Vec<(i64, String)>,
+    elenco_visto: std::collections::HashSet<usize>,
+    elenco_giro: u64,
     /// Il vocale o l'audio che si sta ascoltando.
     /// L'ultimo e' un numero sempre nuovo: distingue lo stesso audio fatto ripartire.
     audio: Option<(i64, mpsc::Sender<filmato::Ordine>, u64)>,
@@ -171,7 +196,11 @@ impl Finestra {
         if attiva == self.giro.attiva { return }
         self.giro.attiva = attiva;
         let _ = self.sveglia.send(Sveglia::Giro(self.giro.clone()));
-        if attiva { self.disegna(ui) }
+        if attiva {
+            self.disegna(ui);
+            let v: Vec<i64> = self.figure.iter().filter(|f| f.1.si_vede && f.1.interrotto).map(|f| *f.0).collect();
+            for id in v { self.muovi(ui, id) }
+        }
     }
 
     fn dice(&mut self, ui: &Principale, errore: &str) {
@@ -246,6 +275,12 @@ impl Finestra {
         s.set_senza_rete(pronto && !b(questo, "rete"));
         // le impostazioni
         if let Some(i) = v.get("settings").and_then(Value::as_object) {
+            misura(ui, t(i, "testi"));
+            let sticker = b(i, "sticker");
+            if s.get_con_sticker() != sticker {
+                s.set_con_sticker(sticker);
+                if !sticker { s.set_sticker_aperti(false); self.senza_sticker() }
+            }
             s.set_avvisi(b(i, "avvisi")); s.set_suono(b(i, "suono")); s.set_resta_acceso(b(i, "resta_acceso")); s.set_ai_telegram(b(i, "ai_telegram")); s.set_ai_whatsapp(b(i, "ai_whatsapp")); s.set_ai_invia(b(i, "ai_invia")); s.set_scarica_foto(b(i, "scarica_foto")); s.set_tieni_file(b(i, "tieni_file"));
         }
         // l'elenco
@@ -288,6 +323,18 @@ impl Finestra {
                 }
             }).collect()
         };
+        // chi non ha gia' la sua riga qui sopra
+        let mut titolo = "";
+        let trovate: Vec<VoceTrovata> = if cerca.is_empty() { self.trovati.clear(); Vec::new() } else {
+            let gia: std::collections::HashSet<String> = voci.iter().map(|v| id_chat(leggi_id(&v.id).0)).collect();
+            self.trovati.iter().filter(|o| !gia.contains(t(o, "chat"))).map(|o| {
+                let suo = if b(o, "contatto") { "Contatti" } else if quale == WHATSAPP { "Su WhatsApp" } else { "Su Telegram" };
+                let genere = match t(o, "genere") { "canale" => "Canale", "gruppo" => "Gruppo", _ => "" };
+                let sotto = [genere, t(o, "sotto")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+                VoceTrovata { id: t(o, "id").into(), nome: t(o, "nome").into(), iniziali: iniziali(t(o, "nome")), sotto: sotto.into(), titolo: if std::mem::replace(&mut titolo, suo) == suo { "".into() } else { suo.into() } }
+            }).collect()
+        };
+        if trovate != self.trovate { s.set_trovati(ModelRc::new(VecModel::from(trovate.clone()))); self.trovate = trovate }
         if voci != self.voci { s.set_chat(ModelRc::new(VecModel::from(voci.clone()))); self.voci = voci }
         // la chat aperta
         match v.get("aperta").and_then(Value::as_object).filter(|a| (n(a, "chat"), n(a, "argomento")) == (self.giro.chat, self.giro.argomento)) {
@@ -298,6 +345,7 @@ impl Finestra {
                 s.set_aperta_nome(t(a, "nome").into());
                 s.set_aperta_iniziali(iniziali(t(a, "nome")));
                 s.set_aperta_sotto(t(a, "sotto").into());
+                s.set_unisciti(t(a, "unisciti").into());
                 s.set_aperta_ha_foto(ha_foto);
                 s.set_aperta_foto(foto);
                 let fissati: Vec<_> = lista(a, "fissati").iter().map(|x| (n(x, "id"), t(x, "testo").to_string())).collect();
@@ -324,7 +372,8 @@ impl Finestra {
                 self.bozza_nota = bozza.into();
                 self.segna_letti(a);
             }
-            None if self.giro.chat == 0 || (pronto && !v.is_empty() && !tutte.iter().any(|c| n(c, "chat") == self.giro.chat)) || passo != "" => { (self.giro.chat, self.giro.argomento) = (0, 0); s.set_aperta("".into()); s.set_aperta_gruppo("".into()); }
+            // «manca» lo dice il motore: una trovata cercando non sta nell'elenco, ma c'e'
+            None if self.giro.chat == 0 || (pronto && n(&v, "manca") == self.giro.chat) || passo != "" => { (self.giro.chat, self.giro.argomento) = (0, 0); s.set_aperta("".into()); s.set_aperta_gruppo("".into()); }
             None => {}
         }
         self.vista = v;
@@ -343,9 +392,12 @@ impl Finestra {
             let foto_ = tipo == "foto";
             // foto, video e gif hanno il loro riquadro, gia' della misura giusta prima che l'immagine arrivi
             let si_vede = foto_ || (["video", "gif"].contains(&tipo) && !file.is_empty());
-            let vera = self.foto(t(m, if foto_ { "percorso" } else { "miniatura" }), 640);
+            let sticker = if tipo == "sticker" && !file.is_empty() { self.figura(n(m, "id"), t(m, "percorso")) } else { -1 };
+            let file = if sticker >= 0 { "" } else { file };
+            let guasto = !t(m, "guasto").is_empty() && m.get("percento").and_then(Value::as_integer).is_none();
+            let vera = if sticker >= 0 { Default::default() } else { self.foto(t(m, if foto_ { "percorso" } else { "miniatura" }), 640) };
             let (ha_foto, foto) = if vera.0 { vera } else if si_vede { self.mini(n(m, "id"), t(m, "mini")) } else { vera };
-            let rapporto = if n(m, "largo") > 0 && n(m, "alto") > 0 { n(m, "alto") as f32 / n(m, "largo") as f32 } else { 0.625 };
+            let rapporto = if n(m, "largo") > 0 && n(m, "alto") > 0 { n(m, "alto") as f32 / n(m, "largo") as f32 } else if sticker >= 0 { 1.0 } else { 0.625 };
             let (percento, qui) = (m.get("percento").and_then(Value::as_integer), !t(m, "percorso").is_empty());
             let estensione = Path::new(file).extension().map(|e| e.to_string_lossy().to_uppercase()).filter(|e| e.len() <= 5).unwrap_or_else(|| "FILE".into());
             let ascolta = ["vocale", "audio"].contains(&tipo) && !file.is_empty();
@@ -353,11 +405,11 @@ impl Finestra {
                 link: !link::trova(testo).is_empty(), ascolta, durata: match (percento, n(m, "secondi")) { (Some(p), _) => format!("{p}%"), (_, 0) => quanto_pesa(n(m, "byte")), (_, s) => minuti(s as f64) }.into(),
                 id: n(m, "id").to_string().into(), giorno: if nuovo { giorno.as_str().into() } else { "".into() }, mio: b(m, "mio"), autore: t(m, "nome").into(),
                 risposta: match n(m, "risponde_a") { 0 => "".into(), r => breve.get(&r).cloned().unwrap_or_else(|| "un messaggio di prima".into()).into() },
-                testo: if testo.is_empty() && file.is_empty() { format!("[{tipo}]").into() } else { testo.into() }, di_testo: tipo == "testo", servizio: tipo == "servizio",
+                testo: if sticker >= 0 { "".into() } else if testo.is_empty() && file.is_empty() { format!("[{tipo}]").into() } else { testo.into() }, di_testo: tipo == "testo", servizio: tipo == "servizio",
                 file: match tipo { _ if file.is_empty() => "", "vocale" => "Messaggio vocale", "videomessaggio" => "Videomessaggio", _ => file }.into(),
-                si_vede, rapporto, segno: match (percento, tipo) { (Some(p), _) => format!("{p}%"), (_, "gif") => "GIF".into(), (_, "video") if qui => "▶".into(), (_, "video") => format!("▶  {}", quanto_pesa(n(m, "byte"))),
+                sticker, si_vede, rapporto, segno: match (percento, tipo) { (Some(p), _) => format!("{p}%"), _ if guasto && !qui => "Non disponibile".into(), (_, "sticker") if sticker >= 0 => "Sticker".into(), (_, "gif") => "GIF".into(), (_, "video") if qui => "▶".into(), (_, "video") => format!("▶  {}", quanto_pesa(n(m, "byte"))),
                     (_, "foto") if !qui && !ui_scarica => quanto_pesa(n(m, "byte")), _ => String::new() }.into(), estensione: estensione.into(),
-                sotto_file: match percento { Some(p) if b(m, "mio") && !qui => format!("{} · {p}%", quanto_pesa(n(m, "byte"))), Some(p) => format!("{p}% di {} · premi per fermare", quanto_pesa(n(m, "byte"))), None => format!("{} · {}", quanto_pesa(n(m, "byte")), if qui { "premi per aprire" } else { "premi per scaricare" }) }.into(), ha_foto, foto,
+                sotto_file: match percento { Some(p) if b(m, "mio") && !qui => format!("{} · {p}%", quanto_pesa(n(m, "byte"))), Some(p) => format!("{p}% di {} · premi per fermare", quanto_pesa(n(m, "byte"))), None => format!("{} · {}", quanto_pesa(n(m, "byte")), if qui { "premi per aprire" } else if guasto { "non disponibile" } else { "premi per scaricare" }) }.into(), ha_foto, foto,
                 ora: format!("{}{}{}", if b(m, "fissato") { "fissato · " } else { "" }, if t(m, "stato") == "fallito" { "non inviato " } else if b(m, "modificato") { "modificato " } else { "" }, t(m, "solo_ora")).into(),
                 stato: match t(m, "stato") { "in invio" => 1, "inviato" => 2, "letto" => 3, "fallito" => 4, _ => 0 },
                 reazioni: m.get("reazioni").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).map(|r| r.replace(" (anche tu)", "").replace("❤ ", "❤\u{fe0f} ")).collect::<Vec<_>>().join("   ").into(),
@@ -381,10 +433,162 @@ impl Finestra {
         self.dice(ui, &if e.starts_with(nome) { e } else { format!("{nome}: {e}") });
     }
 
+    // ---- gli sticker ----
+    /// Il posto del suo quadro. Se il file e' appena arrivato e lo sticker si vede, parte.
+    fn figura(&mut self, id: i64, percorso: &str) -> i32 {
+        if !self.figure.contains_key(&id) {
+            let presi: std::collections::HashSet<usize> = self.figure.values().map(|f| f.posto).collect();
+            let posto = (0..).find(|i| !presi.contains(i)).unwrap_or(0);
+            if posto >= self.quadri.row_count() { self.quadri.push(Default::default()) }
+            self.figure.insert(id, Figura { posto, ..Default::default() });
+        }
+        let f = self.figure.get_mut(&id).expect("appena messa");
+        let nuovo = f.percorso != percorso;
+        if nuovo { f.percorso = percorso.into() }
+        let (posto, parte) = (f.posto as i32, nuovo && f.si_vede);
+        if let Some(ui) = self.ui.upgrade().filter(|_| parte) { self.muovi(&ui, id) }
+        posto
+    }
+
+    /// Spenti: si ferma tutto, e le immagini si liberano.
+    fn senza_sticker(&mut self) {
+        for f in self.figure.values_mut() { ferma_moto(&mut f.moto) }
+        self.figure.clear();
+        self.quadri.set_vec(Vec::new());
+        alleggerisci();
+    }
+
+    fn sticker_si_vede(&mut self, ui: &Principale, id: i64, si: bool) {
+        let Some(f) = self.figure.get_mut(&id) else { return };
+        if std::mem::replace(&mut f.si_vede, si) == si { return }
+        if si { self.muovi(ui, id) } else { ferma_moto(&mut f.moto) }
+    }
+
+    /// Il primo quadro si mostra sempre; poi si muove `GIRI` volte, se la finestra e' davanti, e torna al primo.
+    fn muovi(&mut self, ui: &Principale, id: i64) {
+        let Some(f) = self.figure.get_mut(&id).filter(|f| !f.percorso.is_empty()) else { return };
+        ferma_moto(&mut f.moto);
+        let fermo = Arc::new(AtomicBool::new(false));
+        (f.moto, f.interrotto) = (Some(fermo.clone()), false);
+        let (percorso, lato) = (f.percorso.clone(), (LATO_STICKER.0 * ui.window().scale_factor()) as u32);
+        std::thread::spawn(move || {
+            let libero = Arc::new(AtomicBool::new(true));
+            // con `sempre` il quadro non si salta mai
+            let mostra = |q: &image::RgbaImage, sempre: bool| {
+                if !libero.swap(false, Ordering::Relaxed) && !sempre { return }
+                let (libero, fermo, q) = (libero.clone(), fermo.clone(), Pixel::clone_from_slice(q.as_raw(), q.width(), q.height()));
+                let _ = slint::invoke_from_event_loop(move || {
+                    libero.store(true, Ordering::Relaxed);
+                    if fermo.load(Ordering::Relaxed) { return }
+                    con(|f, _| if let Some(x) = f.figure.get(&id) { f.quadri.set_row_data(x.posto, slint::Image::from_rgba8(q)) });
+                });
+            };
+            let davanti = || sistema::in_primo_piano() || prove::GUARDA.load(Ordering::Relaxed);
+            let Some(mut s) = std::fs::read(&percorso).ok().and_then(|d| sticker::Sticker::apri(d, lato)) else { return };
+            let mut primo = None;
+            for _ in 0..if s.fermo() { 1 } else { GIRI } {
+                let mut ora = std::time::Instant::now();
+                while let Some((q, quanto)) = s.prossimo() {
+                    if fermo.load(Ordering::Relaxed) { return }
+                    mostra(&q, primo.is_none());
+                    if primo.is_none() { primo = Some(q) }
+                    if s.fermo() { break }
+                    if !davanti() {
+                        if let Some(q) = &primo { mostra(q, true) }
+                        let _ = slint::invoke_from_event_loop(move || { con(|f, _| if let Some(x) = f.figure.get_mut(&id) { x.interrotto = true }); });
+                        return;
+                    }
+                    ora += quanto;
+                    std::thread::sleep(ora.saturating_duration_since(std::time::Instant::now()));
+                }
+            }
+            if let Some(q) = primo.filter(|_| !s.fermo()) { mostra(&q, true) }
+            let _ = slint::invoke_from_event_loop(alleggerisci);
+        });
+    }
+
+    /// Il pannello si apre: i recenti, e i pacchetti di chi li ha.
+    fn sticker_apri(&mut self, ui: &Principale) {
+        self.pacchetti = vec![None];
+        ui.global::<Stato>().set_sticker_pacchetti(ModelRc::new(VecModel::from(vec![SharedString::from("Recenti")])));
+        self.sticker_carica(ui, 0);
+        let giro = self.elenco_giro;
+        elenca("sticker.pacchetti", self.qui(), move |f, ui, v| {
+            if f.elenco_giro < giro || f.pacchetti.is_empty() { return }
+            let v = v.unwrap_or_default();
+            f.pacchetti = std::iter::once(None).chain(v.iter().map(|p| Some(n(p, "id")))).collect();
+            ui.global::<Stato>().set_sticker_pacchetti(ModelRc::new(VecModel::from_iter(std::iter::once("Recenti".into()).chain(v.iter().map(|p| SharedString::from(t(p, "nome")))))));
+        });
+    }
+
+    fn sticker_carica(&mut self, ui: &Principale, quale: usize) {
+        let Some(pacchetto) = self.pacchetti.get(quale).copied() else { return };
+        self.svuota_elenco(ui);
+        let (s, giro) = (ui.global::<Stato>(), self.elenco_giro);
+        s.set_sticker_pacchetto(quale as i32);
+        s.set_sticker_detto("Un momento…".into());
+        let p = match pacchetto { Some(id) => self.qui().with("pacchetto", id), None => self.qui() };
+        let whatsapp = servizio_di(self.giro.chat) == WHATSAPP;
+        elenca("sticker.list", p, move |f, ui, v| {
+            if f.elenco_giro != giro { return }
+            let s = ui.global::<Stato>();
+            let Ok(v) = v else { return s.set_sticker_detto("Gli sticker non si riescono a leggere.".into()) };
+            s.set_sticker_detto(if !v.is_empty() { "" } else if whatsapp { "Qui compaiono i tuoi sticker\ne quelli passati nelle chat." } else { "Nessuno sticker." }.into());
+            f.elenco = v.iter().map(|x| (n(x, "id"), t(x, "percorso").to_string())).collect();
+            s.set_sticker_elenco(ModelRc::new(VecModel::from_iter(v.iter().map(|x| VoceSticker { emoji: t(x, "emoji").into(), foto: Default::default() }))));
+        });
+    }
+
+    fn svuota_elenco(&mut self, ui: &Principale) {
+        self.elenco_giro += 1;
+        self.elenco.clear();
+        self.elenco_visto.clear();
+        let s = ui.global::<Stato>();
+        s.set_sticker_elenco(ModelRc::default());
+        s.set_sticker_detto("".into());
+    }
+
+    /// Quelli che si vedono: si scaricano se serve, e se ne mostra il primo quadro. In molti fili: quelli da richiedere al telefono partono cosi' in una richiesta sola.
+    fn sticker_righe(&mut self, ui: &Principale, da: usize, a: usize) {
+        let nuovi: Vec<(usize, i64, String)> = (da..a.min(self.elenco.len())).filter(|i| self.elenco_visto.insert(*i)).map(|i| (i, self.elenco[i].0, self.elenco[i].1.clone())).collect();
+        let (giro, lato) = (self.elenco_giro, (LATO_STICKER.1 * ui.window().scale_factor()) as u32);
+        let coda = Arc::new(std::sync::Mutex::new(nuovi.into_iter()));
+        for _ in 0..coda.lock().map_or(0, |c| c.len().min(16)) {
+            let coda = coda.clone();
+            std::thread::spawn(move || loop {
+                let Some((i, id, p)) = coda.lock().ok().and_then(|mut c| c.next()) else { return };
+                let p = if p.is_empty() { canale::chiedi("POST", "/file", Some(Object::new().with("file_id", id))).map(|o| t(&o, "percorso").to_string()).unwrap_or_default() } else { p };
+                let Some((q, _)) = std::fs::read(p).ok().and_then(|d| sticker::Sticker::apri(d, lato)?.prossimo()) else { continue };
+                let q = Pixel::clone_from_slice(q.as_raw(), q.width(), q.height());
+                let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
+                    if f.elenco_giro != giro { return }
+                    let m = ui.global::<Stato>().get_sticker_elenco();
+                    if let Some(v) = m.row_data(i) { m.set_row_data(i, VoceSticker { foto: slint::Image::from_rgba8(q), ..v }) }
+                }); });
+            });
+        }
+    }
+
+    fn sticker_manda(&mut self, ui: &Principale, i: usize) {
+        let Some((id, _)) = self.elenco.get(i).cloned() else { return };
+        if self.occupata(ui) { return }
+        let p = self.qui().with("sticker", id);
+        let p = if let Sopra::Rispondi(a) = self.sopra { self.metti_sopra(ui, Sopra::Niente); p.with("risponde_a", a) } else { p };
+        self.in_fondo(ui);
+        self.comando("messaggi.invia", p);
+    }
+
     /// Le immagini dei messaggi che non sono piu' nella finestra escono dalla memoria: una pesa anche un megabyte.
     fn lascia_foto(&mut self, a: &Object) {
         let servono: std::collections::HashSet<String> = lista(a, "messaggi").iter().flat_map(|m| [format!("640:{}", t(m, "percorso")), format!("640:{}", t(m, "miniatura")), format!("mini:{}", n(m, "id"))]).collect();
         self.foto.retain(|k, _| k.starts_with("72:") || servono.contains(k));
+        let ci_sono: std::collections::HashSet<i64> = lista(a, "messaggi").iter().map(|m| n(m, "id")).collect();
+        let quadri = self.quadri.clone();
+        self.figure.retain(|id, f| {
+            let resta = ci_sono.contains(id);
+            if !resta { ferma_moto(&mut f.moto); quadri.set_row_data(f.posto, Default::default()) }
+            resta
+        });
     }
 
     /// Si e' quasi in cima a cio' che si tiene: arrivano i messaggi prima, e cio' che si legge non si muove.
@@ -517,8 +721,27 @@ impl Finestra {
         self.luogo = dove;
         self.giro.gruppo = if let Luogo::Gruppo(g) = dove { g } else { 0 };
         ui.global::<Stato>().set_cercato("".into());
+        self.cerca_giro += 1;
         self.disegna(ui);
         self.sveglia();
+    }
+
+    /// Oltre alle chat, la rubrica e Telegram intera: si chiede quando la persona smette di scrivere.
+    fn cerca(&mut self, ui: &Principale) {
+        self.cerca_giro += 1;
+        self.disegna(ui);
+        let s = ui.global::<Stato>();
+        let (giro, testo) = (self.cerca_giro, s.get_cercato().trim().to_string());
+        if testo.is_empty() || !s.get_passo().is_empty() || matches!(self.luogo, Luogo::Gruppo(_)) { self.trovati.clear(); return }
+        let p = Object::new().with("testo", testo).with("servizio", ["whatsapp", "telegram"][s.get_servizio() as usize]);
+        slint::Timer::single_shot(Duration::from_millis(300), move || {
+            if con(|f, _| f.cerca_giro == giro) != Some(true) { return }
+            std::thread::spawn(move || {
+                let r = canale::chiedi("POST", "/commands", Some(Object::new().with("id", "contatti.cerca").with("params", p).with("finestra", true).with("limit", 100i64)));
+                let v: Vec<Object> = r.ok().and_then(|o| Some(lista(lista(&o, "results").first()?, "data").into_iter().cloned().collect())).unwrap_or_default();
+                let _ = slint::invoke_from_event_loop(move || { con(|f, ui| if f.cerca_giro == giro { f.trovati = v; f.disegna(ui) }); });
+            });
+        });
     }
 
     /// Una voce dell'elenco: un gruppo diviso in argomenti si apre nella barra, il resto a destra.
@@ -634,6 +857,7 @@ impl Finestra {
                 Some((f, Some(_))) if !b(&f, "mio") && t(&f, "percorso").is_empty() => self.smetti(id),
                 Some((f, _)) if ["vocale", "audio"].contains(&t(&f, "tipo")) => match &self.audio { Some((q, v, _)) if *q == id => { let _ = v.send(filmato::Ordine::Pausa); } _ => self.con_il_file(ui, id, Fine::Ascolta) },
                 Some((f, _)) if t(&f, "tipo") == "gif" => if self.gira.as_ref().is_some_and(|g| g.0 == id) { self.ferma(ui) } else { self.con_il_file(ui, id, Fine::Suona) },
+                Some((f, _)) if t(&f, "tipo") == "sticker" => if t(&f, "percorso").is_empty() { scarica(n(&f, "file_id"), false) } else { self.muovi(ui, id) },
                 Some(_) => self.con_il_file(ui, id, Fine::Apri),
                 None => {}
             },
@@ -658,7 +882,7 @@ impl Finestra {
     }
 
     fn smetti(&mut self, id: i64) {
-        self.attesi.retain(|a| a.0 != id);
+        self.attesi.retain(|a| a.id != id);
         if let Some((m, _)) = self.file_di(id) { scarica(n(&m, "file_id"), true) }
         self.sveglia();
     }
@@ -668,8 +892,8 @@ impl Finestra {
         let Some((m, _)) = self.file_di(id) else { return };
         let p = PathBuf::from(t(&m, "percorso"));
         if !p.is_file() {
-            self.attesi.retain(|a| a.0 != id);
-            self.attesi.push((id, fine));
+            self.attesi.retain(|a| a.id != id);
+            self.attesi.push(Atteso { id, fine, giro: n(&m, "guasto_giro"), visto: false });
             scarica(n(&m, "file_id"), false);
             return self.sveglia();
         }
@@ -692,9 +916,18 @@ impl Finestra {
 
     /// I file chiesti che sono arrivati.
     fn arrivati(&mut self, ui: &Principale) {
-        let pronti: Vec<_> = self.attesi.iter().copied().filter(|a| self.file_di(a.0).is_some_and(|(m, _)| Path::new(t(&m, "percorso")).is_file())).collect();
-        self.attesi.retain(|a| !pronti.contains(a));
-        for (id, fine) in pronti { self.con_il_file(ui, id, fine) }
+        for a in std::mem::take(&mut self.attesi) {
+            let Some((m, percento)) = self.file_di(a.id) else { self.attesi.push(a); continue };
+            if Path::new(t(&m, "percorso")).is_file() { self.con_il_file(ui, a.id, a.fine); continue }
+            // si e' fermato senza arrivare: lo si dice, invece di aspettare per sempre
+            if percento.is_none() && (a.visto || n(&m, "guasto_giro") != a.giro) {
+                if a.fine == Fine::Allarga && self.visore == a.id { self.chiudi_visore(ui) }
+                let g = t(&m, "guasto");
+                self.dice(ui, &if g.is_empty() { "Il file non si riesce a scaricare. Riprova più tardi.".to_string() } else { maiuscola(g) });
+                continue;
+            }
+            self.attesi.push(Atteso { visto: a.visto || percento.is_some(), ..a });
+        }
     }
 
     fn ferma(&mut self, ui: &Principale) {
@@ -769,7 +1002,7 @@ impl Finestra {
 
     fn ferma_audio(&mut self, ui: &Principale) {
         if let Some((_, v, _)) = self.audio.take() { let _ = v.send(filmato::Ordine::Ferma); }
-        self.attesi.retain(|a| a.1 != Fine::Ascolta);
+        self.attesi.retain(|a| a.fine != Fine::Ascolta);
         let s = ui.global::<Stato>();
         s.set_suona("".into());
         s.set_suona_corre(false);
@@ -823,7 +1056,7 @@ impl Finestra {
         self.ferma(ui);
         self.ferma_video(ui);
         if !foto { self.ferma_audio(ui) }
-        self.attesi.retain(|a| a.1 != Fine::Allarga);
+        self.attesi.retain(|a| a.fine != Fine::Allarga);
         self.visore = id;
         let s = ui.global::<Stato>();
         // intanto che arriva si vede la sua immagine piccola
@@ -892,7 +1125,7 @@ impl Finestra {
 
     fn chiudi_visore(&mut self, ui: &Principale) {
         self.ferma_video(ui);
-        self.attesi.retain(|a| a.1 != Fine::Allarga);
+        self.attesi.retain(|a| a.fine != Fine::Allarga);
         self.visore = 0;
         let s = ui.global::<Stato>();
         s.set_visore(false);
@@ -987,6 +1220,12 @@ fn scarica(file: i64, smetti: bool) {
     std::thread::spawn(move || { let _ = canale::chiedi("POST", "/scarica", Some(Object::new().with("file_id", file).with("smetti", smetti))); });
 }
 
+/// Quanto sono grandi testi ed emoji.
+fn misura(ui: &Principale, quale: &str) {
+    ui.global::<Stato>().set_testi(quale.into());
+    ui.global::<Tema>().set_k(match quale { "piccolo" => 0.88, "grande" => 1.2, _ => 1.0 });
+}
+
 /// La persona sta guardando la chat: la finestra e' davanti, e mostra le chat.
 fn guarda(ui: &slint::Weak<Principale>) -> bool {
     (sistema::in_primo_piano() || prove::GUARDA.load(Ordering::Relaxed)) && ui.upgrade().is_some_and(|ui| ui.global::<Stato>().get_vista() == "chat")
@@ -1055,18 +1294,32 @@ fn ascolta(sveglie: mpsc::Receiver<Sveglia>) {
     }
 }
 
+fn ferma_moto(m: &mut Option<Arc<AtomicBool>>) { if let Some(s) = m.take() { s.store(true, Ordering::Relaxed) } }
+
+fn maiuscola(t: &str) -> String { let mut c = t.chars(); c.next().map_or(String::new(), |p| p.to_uppercase().chain(c).collect()) }
+
+/// Un comando che risponde con un elenco.
+fn elenca(id: &'static str, params: Object, poi: impl FnOnce(&mut Finestra, &Principale, Result<Vec<Object>, ()>) + Send + 'static) {
+    let corpo = Object::new().with("id", id).with("params", params).with("finestra", true).with("limit", 100_000i64);
+    std::thread::spawn(move || {
+        let v = canale::chiedi("POST", "/commands", Some(corpo)).ok().filter(|o| b(o, "ok")).map(|o| lista(&o, "results").first().map(|r| lista(r, "data").into_iter().cloned().collect()).unwrap_or_default());
+        let _ = slint::invoke_from_event_loop(move || { con(|f, ui| poi(f, ui, v.ok_or(()))); });
+    });
+}
+
 fn avverti(testo: &'static str) { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| f.dice(ui, testo)); }); }
 
 fn collega(ui: &Principale) {
     let (manda, sveglie) = mpsc::channel();
-    let righe = Rc::new(VecModel::default());
+    let (righe, quadri) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     F.set(Some(Finestra {
         ui: ui.as_weak(), sveglia: manda.clone(), giro: Giro::default(), vista: Object::new(), bozza_nota: String::new(), sopra: Sopra::Niente,
-        foto: HashMap::new(), codice: String::new(), voci: Vec::new(), messaggi: Vec::new(), righe: righe.clone(), letti: 0, fissati: Vec::new(), fissato: 0, vai: 0, guasti: 0, avvisi: 0, luogo: Luogo::Chat, prima: Luogo::Chat, attesi: Vec::new(), audio: None, ascolti: 0, registra: None, gira: None, visore: 0, video: None,
+        foto: HashMap::new(), codice: String::new(), voci: Vec::new(), trovati: Vec::new(), trovate: Vec::new(), cerca_giro: 0, messaggi: Vec::new(), righe: righe.clone(), letti: 0, fissati: Vec::new(), fissato: 0, vai: 0, guasti: 0, avvisi: 0, luogo: Luogo::Chat, prima: Luogo::Chat, attesi: Vec::new(), figure: HashMap::new(), quadri: quadri.clone(), pacchetti: Vec::new(), elenco: Vec::new(), elenco_visto: Default::default(), elenco_giro: 0, audio: None, ascolti: 0, registra: None, gira: None, visore: 0, video: None,
     }));
     let s = ui.global::<Stato>();
     s.set_versione(env!("CARGO_PKG_VERSION").into());
     s.set_messaggi(righe.into());
+    s.set_sticker(quadri.into());
     s.set_passo("attesa".into());
     s.set_passo_detto("Un momento…".into());
     s.on_chiudi(chiudi);
@@ -1077,7 +1330,13 @@ fn collega(ui: &Principale) {
     s.on_visore_chiudi(|| { con(|f, ui| f.chiudi_visore(ui)); });
     s.on_visore_vai(|passo| { con(|f, ui| f.altra_foto(ui, passo as i64)); });
     s.on_visore_cosa(|cosa| { con(|f, ui| f.su_messaggio(ui, f.visore, &cosa)); });
-    s.on_cerca(|_| { con(|f, ui| f.disegna(ui)); });
+    s.on_unisciti_via(|| { con(|f, _| f.comando("chat.unisciti", Object::new().with("chat", id_chat(f.giro.chat)))); });
+    s.on_cerca(|_| { con(|f, ui| f.cerca(ui)); });
+    s.on_apri_trovato(|id| { con(|f, ui| if !f.occupata(ui) {
+        // da adesso ha una chat: quando entra nell'elenco non si mostra due volte
+        let chi = id.to_string();
+        f.comando_e_poi("contatti.apri", Object::new().with("contatto", id.as_str()), move |f, _, r| if let (Ok(r), Some(o)) = (r, f.trovati.iter_mut().find(|o| t(o, "id") == chi)) { o.set("chat", t(r, "id")) })
+    }); });
     s.on_invia(|t| { con(|f, ui| f.invia(ui, &t)); });
     s.on_su_chat(|id, cosa, v| { con(|f, _| {
         let (chat, argomento) = leggi_id(&id);
@@ -1116,8 +1375,15 @@ fn collega(ui: &Principale) {
     let w = ui.as_weak();
     s.on_tratti(move |testo, largo| { let mut v = Vec::new(); if let Some(ui) = w.upgrade() { v = tratti(&ui, &testo, largo) } ModelRc::new(VecModel::from(v)) });
     s.on_fra_poco(|| slint::Timer::single_shot(Duration::from_millis(1), || {}));
-    s.on_emoji_apri(|| { con(|_, ui| {
+    s.on_emoji_apri(|| { con(|f, ui| {
         let s = ui.global::<Stato>();
+        if s.get_sticker_aperti() {
+            s.set_emoji_righe(ModelRc::default());
+            s.set_emoji_gruppi(ModelRc::default());
+            s.set_emoji_aperta(true);
+            return f.sticker_apri(ui);
+        }
+        f.svuota_elenco(ui);
         mostra_emoji(&s, emoji::tutte(&[]));
         s.set_emoji_aperta(true);
         std::thread::spawn(|| {
@@ -1128,7 +1394,7 @@ fn collega(ui: &Principale) {
         });
     }); });
     // chiuso il pannello, l'elenco non resta in memoria
-    s.on_emoji_chiudi(|| { con(|_, ui| { let s = ui.global::<Stato>(); s.set_emoji_aperta(false); s.set_emoji_cercata("".into()); s.set_emoji_righe(ModelRc::default()); s.set_emoji_gruppi(ModelRc::default()); }); alleggerisci() });
+    s.on_emoji_chiudi(|| { con(|f, ui| { f.svuota_elenco(ui); let s = ui.global::<Stato>(); s.set_emoji_aperta(false); s.set_emoji_cercata("".into()); s.set_emoji_righe(ModelRc::default()); s.set_emoji_gruppi(ModelRc::default()); }); alleggerisci() });
     s.on_emoji_cerca(|t| { con(|_, ui| mostra_emoji(&ui.global::<Stato>(), if t.trim().is_empty() { emoji::tutte(&[]) } else { emoji::cerca(&t) })); });
     // entra nella casella come se fosse un tasto: dove sta il cursore, e Ctrl+Z la toglie
     let w = ui.as_weak();
@@ -1143,6 +1409,12 @@ fn collega(ui: &Principale) {
     });
     s.on_apri_link(|l| sistema::apri_sito(&link::indirizzo(&l)));
     s.on_apri_sito(|| sistema::apri_sito("https://my.telegram.org/apps"));
+    // dal disegno, che puo' cadere dentro un altro lavoro: dopo
+    s.on_sticker_si_vede(|id, si| slint::Timer::single_shot(Duration::ZERO, move || { con(|f, ui| f.sticker_si_vede(ui, id.parse().unwrap_or(0), si)); }));
+    s.on_sticker_righe(|da, a| slint::Timer::single_shot(Duration::ZERO, move || { con(|f, ui| f.sticker_righe(ui, da.max(0) as usize, a.max(0) as usize)); }));
+    s.on_sticker_manda(|i| { con(|f, ui| f.sticker_manda(ui, i.max(0) as usize)); });
+    s.on_sticker_carica(|i| { con(|f, ui| f.sticker_carica(ui, i.max(0) as usize)); });
+    s.on_testi_cambia(|quale| { con(|f, ui| { misura(ui, &quale); f.comando("settings.cambia", Object::new().with("testi", quale.as_str())) }); });
     s.on_interruttore(|nome, v| { con(|f, _| f.comando("settings.cambia", Object::new().with(nome.as_str(), v))); });
     s.on_esci(|q| entra("esci", if q == 0 { "whatsapp" } else { "telegram" }, ""));
     s.on_entra(|passo, uno, due| entra(&passo, &uno, &due));

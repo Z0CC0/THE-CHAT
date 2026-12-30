@@ -19,7 +19,7 @@ component Voce inherits Rectangle {
     in property <bool> avanti;        // apre altre voci
     in property <bool> indietro;
     callback premuta();
-    height: 32px;
+    height: 32px * max(1, Tema.k);
     border-radius: Tema.raggio;
     background: tocco.pressed ? Tema.velo-14 : tocco.has-hover ? Tema.velo-10 : transparent;
     if root.indietro: IconaIndietro { x: 5px; misura: 16px; colore: Tema.testo-fioco; }
@@ -29,7 +29,7 @@ component Voce inherits Rectangle {
         height: 100%;
         text: root.scritta;
         color: root.rossa ? Tema.rosso-errore : Tema.testo;
-        font-size: 13px;
+        font-size: 13px * Tema.k;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -64,7 +64,7 @@ export component MenuDestro inherits Rectangle {
         // sempre tutta dentro la finestra
         x: max(8px, min(Stato.menu-x, root.width - self.width - 8px));
         y: max(8px, min(Stato.menu-y, root.height - self.height - 8px));
-        width: 236px;
+        width: 236px * max(1, Tema.k);
         height: voci.preferred-height;
         border-width: 1px;
         border-color: Tema.filo-scatola;
@@ -80,12 +80,12 @@ export component MenuDestro inherits Rectangle {
                     height: 38px;
                     padding-left: 3px;
                     padding-right: 3px;
-                    if Stato.reazioni-perche != "": Text { text: Stato.reazioni-perche; color: Tema.testo-fioco; font-size: 11.5px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+                    if Stato.reazioni-perche != "": Text { text: Stato.reazioni-perche; color: Tema.testo-fioco; font-size: 11.5px * Tema.k; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
                     for e in Stato.reazioni: Rectangle {
                         horizontal-stretch: 1;
                         border-radius: Tema.raggio;
                         background: sopra.has-hover ? Tema.velo-14 : transparent;
-                        Text { text: e; font-family: "Segoe UI Emoji"; font-size: 17px; }
+                        Text { text: e; font-family: "Segoe UI Emoji"; font-size: 17px * Tema.k; }
                         sopra := TouchArea { mouse-cursor: pointer; clicked => { root.fai("reagisci " + e); } }
                     }
                 }
@@ -130,7 +130,7 @@ export component MenuDestro inherits Rectangle {
                 VerticalLayout {
                     padding: 11px;
                     padding-top: 3px;
-                    Text { text: root.c.si-lascia ? "Gli altri vedono l'uscita. Per rientrare può servire un invito." : "I messaggi spariscono per te, anche dal telefono. All'altra persona restano."; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+                    Text { text: root.c.si-lascia ? "Gli altri vedono l'uscita. Per rientrare può servire un invito." : "I messaggi spariscono per te, anche dal telefono. All'altra persona restano."; color: Tema.testo-fioco; font-size: 12px * Tema.k; wrap: word-wrap; }
                 }
                 Voce { scritta: root.c.si-lascia ? "Esci da «" + root.c.nome + "»" : "Elimina «" + root.c.nome + "»"; rossa: true; premuta => { root.chat(root.c.si-lascia ? "esci" : "elimina", true); } }
             }
@@ -155,7 +155,7 @@ export component Inoltra inherits Rectangle {
             VerticalLayout {
                 padding: 16px;
                 spacing: 12px;
-                Text { text: "INOLTRA A"; color: Tema.testo; font-size: 15px; font-weight: 800; }
+                Text { text: "INOLTRA A"; color: Tema.testo; font-size: 15px * Tema.k; font-weight: 800; }
                 cerca := Campo { segnaposto: "Cerca"; cambiato(t) => { Stato.inoltra-cerca(t); } init => { self.prendi(); } }
                 Flickable {
                     vertical-stretch: 1;
@@ -167,10 +167,10 @@ export component Inoltra inherits Rectangle {
                             border-radius: Tema.raggio-m;
                             background: sopra.has-hover ? Tema.velo-10 : transparent;
                             Tondo { x: 8px; iniziali: v.iniziali; ha-foto: v.ha-foto; foto: v.foto; }
-                            Text { x: 56px; width: parent.width - 66px; height: 100%; text: v.nome; color: Tema.testo; font-size: 13px; font-weight: 700; overflow: elide; vertical-alignment: center; }
+                            Text { x: 56px; width: parent.width - 66px; height: 100%; text: v.nome; color: Tema.testo; font-size: 13px * Tema.k; font-weight: 700; overflow: elide; vertical-alignment: center; }
                             sopra := TouchArea { mouse-cursor: pointer; clicked => { Stato.inoltra-a(v.id); } }
                         }
-                        if Stato.inoltra-chat.length == 0: Text { text: "Nessuna chat"; color: Tema.testo-spento; font-size: 13px; horizontal-alignment: center; }
+                        if Stato.inoltra-chat.length == 0: Text { text: "Nessuna chat"; color: Tema.testo-spento; font-size: 13px * Tema.k; horizontal-alignment: center; }
                     }
                 }
             }

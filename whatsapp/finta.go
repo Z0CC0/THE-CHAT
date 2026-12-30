@@ -17,17 +17,21 @@ import (
 	"image/jpeg"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"encoding/base64"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waAdv"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/proto/waMmsRetry"
+	"go.mau.fi/whatsmeow/proto/waSyncAction"
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -41,7 +45,10 @@ type reteFinta struct {
 	letto bool
 }
 
-func finta(p *Ponte) { p.rete = &reteFinta{p: p, dati: map[string][]byte{}} }
+func finta(p *Ponte) {
+	attesaSticker = 300 * time.Millisecond
+	p.rete = &reteFinta{p: p, dati: map[string][]byte{}}
+}
 
 func (r *reteFinta) nota(cosa string, a ...any) {
 	r.m.Lock()
@@ -138,6 +145,11 @@ func (r *reteFinta) racconta() {
 	s.Contacts.PutContactName(sfondo, marta, "Marta", "Marta Esempio")
 	s.Contacts.PutContactName(sfondo, nadia, "Nadia", "Nadia Prova")
 	s.Contacts.PutPushName(sfondo, luca, "Luca V.")
+	// in rubrica, senza una chat; il secondo c'e' due volte, col numero e nascosto
+	s.Contacts.PutContactName(sfondo, pn("390000000021"), "Niccolò", "Niccolò Rubrica")
+	s.LIDs.PutLIDMapping(sfondo, lid("770000000022"), pn("390000000022"))
+	s.Contacts.PutContactName(sfondo, pn("390000000022"), "Olga", "Olga Rubrica")
+	s.Contacts.PutContactName(sfondo, lid("770000000022"), "Olga", "Olga Rubrica")
 	doc, _ := r.Upload(sfondo, bytes.Repeat([]byte("orario;treno\n"), 9000), whatsmeow.MediaDocument)
 	vecchia := r.fotoMsg("la torta")
 	r.m.Lock()
@@ -211,6 +223,21 @@ func (r *reteFinta) SendMessage(_ context.Context, j types.JID, m *waE2E.Message
 			}
 			r.p.novita(&events.Receipt{MessageSource: types.MessageSource{Chat: j, Sender: chi, IsGroup: j.Server == types.GroupServer}, MessageIDs: []string{id}, Type: types.ReceiptTypeRead, Timestamp: time.Now()})
 			switch t.testo {
+			case "STICKER": // uno fermo e uno vettoriale; poi una foto che non ha piu' nessuno
+				for i, n := range []string{"animato.webp", "disegno.was"} {
+					b, _ := os.ReadFile(filepath.Join(os.Getenv("THECHAT_WAFINTA_STICKER"), n))
+					u, _ := r.Upload(sfondo, b, whatsmeow.MediaImage)
+					s := &waE2E.StickerMessage{Mimetype: new([]string{"image/webp", "application/was"}[i]), Width: new(uint32(512)), Height: new(uint32(512)), DirectPath: &u.DirectPath, MediaKey: u.MediaKey, FileSHA256: []byte{9, byte(i)}, FileEncSHA256: u.FileEncSHA256, FileLength: &u.FileLength}
+					m := &waE2E.Message{StickerMessage: s}
+					if i == 1 {
+						m = &waE2E.Message{LottieStickerMessage: &waE2E.FutureProofMessage{Message: m}}
+					}
+					r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: m})
+				}
+			case "PERSA":
+				m := r.fotoMsg("")
+				m.ImageMessage.DirectPath = new("/v/persa")
+				r.p.novita(&events.Message{Info: r.info(j, chi, r.id()), Message: m})
 			case "SPARISCI": // un messaggio che poi viene cambiato, e uno che viene tolto
 				a, b := r.id(), r.id()
 				r.p.novita(&events.Message{Info: r.info(j, chi, a), Message: di("prima stesura")})
@@ -251,6 +278,9 @@ func (r *reteFinta) UploadReader(c context.Context, a io.Reader, _ io.ReadWriteS
 	return r.Upload(c, b, t)
 }
 func (r *reteFinta) DownloadMediaWithPathToFile(ctx context.Context, via string, _, _, _ []byte, _ whatsmeow.MediaType, _ string, _ bool, f whatsmeow.File) error {
+	if via == "/v/persa" {
+		return whatsmeow.ErrMediaDownloadFailedWith404
+	}
 	r.m.Lock()
 	b, c := r.dati[via]
 	r.m.Unlock()
@@ -260,6 +290,22 @@ func (r *reteFinta) DownloadMediaWithPathToFile(ctx context.Context, via string,
 	time.Sleep(200 * time.Millisecond)
 	_, e := f.Write(b)
 	return e
+}
+
+// IsOnWhatsApp: fuori dalla rubrica c'e' solo il numero che finisce per 99.
+func (r *reteFinta) IsOnWhatsApp(_ context.Context, n []string) ([]types.IsOnWhatsAppResponse, error) {
+	r.nota("numero", n[0])
+	j := pn(strings.TrimPrefix(n[0], "+"))
+	return []types.IsOnWhatsAppResponse{{JID: j, PhoneNumber: j, IsIn: strings.HasSuffix(n[0], "99")}}, nil
+}
+
+// Ritrova: del preferito 5 e' scaduto solo l'indirizzo.
+func (r *reteFinta) Ritrova(_ context.Context, sha []byte, mms string) (string, error) {
+	if !bytes.Equal(sha, []byte{5}) {
+		return "", nil
+	}
+	r.nota("ritrova", mms)
+	return *r.mio(5, "animato.webp").DirectPath, nil
 }
 func (r *reteFinta) MarkRead(_ context.Context, ids []types.MessageID, _ time.Time, chat, chi types.JID, x ...types.ReceiptType) error {
 	r.nota(map[bool]string{true: "ascoltato", false: "letto"}[len(x) > 0 && x[0] == types.ReceiptTypePlayed], chat.String(), chi.String(), ids)
@@ -280,11 +326,41 @@ func (r *reteFinta) SendAppState(_ context.Context, a appstate.PatchInfo) error 
 	}
 	return nil
 }
-func (r *reteFinta) SendMediaRetryReceipt(context.Context, *types.MessageInfo, []byte) error {
+func (r *reteFinta) SendMediaRetryReceipt(_ context.Context, i *types.MessageInfo, _ []byte) error {
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		r.p.novita(&events.MediaRetry{MessageID: i.ID, ChatID: i.Chat, Error: &events.MediaRetryError{Code: 2}})
+	}()
 	return nil
 }
 func (r *reteFinta) SendPeerMessage(_ context.Context, m *waE2E.Message) (whatsmeow.SendResponse, error) {
-	k := m.GetProtocolMessage().GetPeerDataOperationRequestMessage().GetHistorySyncOnDemandRequest()
+	q := m.GetProtocolMessage().GetPeerDataOperationRequestMessage()
+	id := r.id()
+	switch q.GetPeerDataOperationRequestType() {
+	case waE2E.PeerDataOperationRequestType_SEND_RECENT_STICKER_BOOTSTRAP: // due recenti: uno e' anche fra i preferiti
+		r.nota("recenti")
+		go r.p.novita(&events.HistorySync{Data: &waHistorySync.HistorySync{SyncType: waHistorySync.HistorySync_NON_BLOCKING_DATA.Enum(), RecentStickers: []*waHistorySync.StickerMetadata{r.mio(1, "fermo.webp"), r.mio(4, "disegno.was")}}})
+		return whatsmeow.SendResponse{ID: id}, nil
+	case waE2E.PeerDataOperationRequestType_UPLOAD_STICKER: // il 3 non ce l'ha piu' nessuno
+		var esiti []*waE2E.PeerDataOperationRequestResponseMessage_PeerDataOperationResult
+		r.nota("ricarica", len(q.GetRequestStickerReupload()))
+		for _, k := range q.GetRequestStickerReupload() {
+			sha := k.GetFileSHA256()
+			x := &waE2E.PeerDataOperationRequestResponseMessage_PeerDataOperationResult{MediaUploadResult: waMmsRetry.MediaRetryNotification_NOT_FOUND.Enum()}
+			if s := r.mio(2, "animato.webp"); base64.StdEncoding.EncodeToString(s.FileSHA256) == sha {
+				x = &waE2E.PeerDataOperationRequestResponseMessage_PeerDataOperationResult{MediaUploadResult: waMmsRetry.MediaRetryNotification_SUCCESS.Enum(), StickerMessage: &waE2E.StickerMessage{FileSHA256: s.FileSHA256, FileEncSHA256: s.FileEncSHA256, MediaKey: s.MediaKey, DirectPath: s.DirectPath}}
+			}
+			esiti = append(esiti, x)
+		}
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			i := r.info(marta, marta, r.id())
+			i.IsFromMe = true
+			r.p.novita(&events.Message{Info: i, Message: &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE.Enum(), PeerDataOperationRequestResponseMessage: &waE2E.PeerDataOperationRequestResponseMessage{PeerDataOperationRequestType: q.PeerDataOperationRequestType, StanzaID: &id, PeerDataOperationResult: esiti}}}})
+		}()
+		return whatsmeow.SendResponse{ID: id}, nil
+	}
+	k := q.GetHistorySyncOnDemandRequest()
 	r.nota("storia", k.GetChatJID(), k.GetOldestMsgID())
 	if k.GetOldestMsgID() == "M1" {
 		go func() {
@@ -293,6 +369,34 @@ func (r *reteFinta) SendPeerMessage(_ context.Context, m *waE2E.Message) (whatsm
 		}()
 	}
 	return whatsmeow.SendResponse{}, nil
+}
+
+// mio: uno sticker della persona, gia' caricato.
+func (r *reteFinta) mio(n byte, nome string) *waHistorySync.StickerMetadata {
+	b, _ := os.ReadFile(filepath.Join(os.Getenv("THECHAT_WAFINTA_STICKER"), nome))
+	u, _ := r.Upload(sfondo, b, whatsmeow.MediaImage)
+	return &waHistorySync.StickerMetadata{FileSHA256: bytes.Repeat([]byte{n}, 32), FileEncSHA256: u.FileEncSHA256, MediaKey: u.MediaKey, DirectPath: &u.DirectPath, FileLength: &u.FileLength, Mimetype: new(map[bool]string{true: "application/was", false: "image/webp"}[strings.HasSuffix(nome, ".was")]),
+		Width: new(uint32(512)), Height: new(uint32(512)), IsLottie: new(strings.HasSuffix(nome, ".was")), LastStickerSentTS: new(time.Now().Unix() - int64(n)*60)}
+}
+
+// Quattro preferiti: il 2 e il 3 il server li ha buttati, del 5 e' scaduto l'indirizzo.
+func (r *reteFinta) FetchAppState(_ context.Context, quale appstate.WAPatchName, _, _ bool) error {
+	r.nota("impostazioni", string(quale))
+	if os.Getenv("THECHAT_WAFINTA_STICKER") == "" {
+		return nil
+	}
+	for _, n := range []byte{1, 2, 3, 5} {
+		s := r.mio(n, "fermo.webp")
+		if n > 1 {
+			s.DirectPath = new("/v/persa")
+		}
+		if n == 5 {
+			s.FileEncSHA256 = []byte{5}
+		}
+		r.p.novita(&events.AppState{Index: []string{appstate.IndexFavoriteSticker, base64.StdEncoding.EncodeToString(s.FileSHA256)}, SyncActionValue: &waSyncAction.SyncActionValue{StickerAction: &waSyncAction.StickerAction{IsFavorite: new(true), FileEncSHA256: s.FileEncSHA256, MediaKey: s.MediaKey, DirectPath: s.DirectPath, Mimetype: s.Mimetype, Width: s.Width, Height: s.Height, FileLength: s.FileLength}}})
+	}
+	r.p.novita(&events.Pin{JID: marta, FromFullSync: true, Action: &waSyncAction.PinAction{Pinned: new(false)}})
+	return nil
 }
 func (r *reteFinta) GetJoinedGroups(context.Context) ([]*types.GroupInfo, error) {
 	g, _ := r.GetGroupInfo(sfondo, gita)

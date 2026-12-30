@@ -1,13 +1,13 @@
 // THE CHAT — la finestra nativa di Windows, con la cornice di THE QUANT.
 import { Tema } from "tema.slint";
-import { Stato, VoceChat, Messaggio } from "stato.slint";
+import { Stato, VoceChat, Messaggio, VoceSticker } from "stato.slint";
 import { Laterale } from "laterale.slint";
 import { Conversazione, Visore } from "conversazione.slint";
 import { Accesso } from "accesso.slint";
 import { MenuDestro, Inoltra } from "menu.slint";
 import { Impostazioni } from "impostazioni.slint";
 
-export { Stato, VoceChat, Messaggio, Tema }
+export { Stato, VoceChat, Messaggio, VoceSticker, Tema }
 
 component TastoFinestra inherits Rectangle {
     in property <image> segno;
@@ -35,10 +35,13 @@ export component Principale inherits Window {
     preferred-width: 1280px;
     preferred-height: 760px;
     default-font-family: Tema.carattere;
-    default-font-size: 14px;
+    default-font-size: 14px * Tema.k;
     default-font-weight: 500;
 
     // il righello: dove cade un carattere di un testo. Non si vede
+    property <length> alta: self.height;
+    init => { Stato.alta = self.height; }
+    changed alta => { Stato.alta = self.height; }
     misuratore := TextInput {
         property <Point> dove;
         visible: false;
@@ -48,7 +51,7 @@ export component Principale inherits Window {
         read-only: true;
         single-line: false;
         wrap: word-wrap;
-        font-size: 14px;
+        font-size: 14px * Tema.k;
         cursor-position-changed(p) => { self.dove = p; }
     }
     public function righello(testo: string, largo: length, posto: int) -> Point {
@@ -92,7 +95,7 @@ export component Principale inherits Window {
                     if Stato.vista == "chat" && Stato.aperta != "": Conversazione { width: 100%; height: 100%; }
                     if Stato.vista == "chat" && Stato.aperta != "" && Stato.visore: Visore { width: 100%; height: 100%; }
                     if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo != "": Accesso { }
-                    if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo == "": Text { text: "Scegli una chat"; color: Tema.testo-spento; font-size: 14px; }
+                    if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo == "": Text { text: "Scegli una chat"; color: Tema.testo-spento; font-size: 14px * Tema.k; }
                     if Stato.vista == "impostazioni": Impostazioni { }
                     property <string> guardata: Stato.vista;
                     changed guardata => { Stato.sguardo(); }
@@ -104,7 +107,7 @@ export component Principale inherits Window {
                         border-color: Tema.rosso-errore;
                         border-radius: Tema.raggio;
                         background: #1c1c1e;
-                        errore := Text { width: parent.width - 32px; text: Stato.avviso; color: Tema.testo; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
+                        errore := Text { width: parent.width - 32px; text: Stato.avviso; color: Tema.testo; font-size: 13px * Tema.k; wrap: word-wrap; horizontal-alignment: center; }
                     }
                 }
             }

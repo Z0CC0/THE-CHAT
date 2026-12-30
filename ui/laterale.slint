@@ -2,7 +2,7 @@
 // Misure e colori della barra di THE QUANT.
 import { Tocco } from "menu.slint";
 import { Tema } from "tema.slint";
-import { Stato, VoceChat } from "stato.slint";
+import { Stato, VoceChat, VoceTrovata } from "stato.slint";
 import { Detto, Contatore, Tondo } from "comuni.slint";
 import { IconaNuvolette, IconaIndietro, IconaAvanti, IconaArchivio, IconaFreccine, IconaImpostazioni, IconaWhatsApp, IconaTelegram } from "icone.slint";
 
@@ -63,7 +63,7 @@ component Servizio inherits Rectangle {
 component RigaChat inherits Rectangle {
     in property <VoceChat> voce;
     property <bool> attiva: Stato.aperta == self.voce.id || (self.voce.gruppo && Stato.aperta-gruppo == self.voce.id);
-    height: Stato.barra-ridotta ? 50px : 56px;
+    height: Stato.barra-ridotta ? 50px : 56px * max(1, Tema.k);
     border-width: 1px;
     border-radius: Tema.raggio-m;
     border-color: self.attiva ? Tema.filo : transparent;
@@ -89,19 +89,41 @@ component RigaChat inherits Rectangle {
         VerticalLayout {
             alignment: center;
             HorizontalLayout {
-                height: 18px;
+                height: 18px * Tema.k;
                 spacing: 6px;
-                Text { horizontal-stretch: 1; text: root.voce.nome; color: Tema.testo; font-size: 13px; font-weight: 700; overflow: elide; vertical-alignment: center; }
-                if root.voce.fissata || root.voce.silenziata: Text { text: root.voce.silenziata ? "muta" : "fissa"; color: Tema.testo-spento; font-size: 10.5px; vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: root.voce.nome; color: Tema.testo; font-size: 13px * Tema.k; font-weight: 700; overflow: elide; vertical-alignment: center; }
+                if root.voce.fissata || root.voce.silenziata: Text { text: root.voce.silenziata ? "muta" : "fissa"; color: Tema.testo-spento; font-size: 10.5px * Tema.k; vertical-alignment: center; }
                 if root.voce.gruppo: Rectangle { width: 9px; IconaAvanti { x: -2px; misura: 13px; colore: Tema.testo-fioco; } }
-                Text { text: root.voce.ora; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                Text { text: root.voce.ora; color: Tema.testo-spento; font-family: Tema.mono; font-size: 11px * Tema.k; font-weight: 600; vertical-alignment: center; }
             }
             HorizontalLayout {
-                height: 19px;
+                height: 19px * Tema.k;
                 spacing: 6px;
-                if root.voce.bozza: Text { text: "Bozza:"; color: Tema.rosso-errore; font-size: 12px; vertical-alignment: center; }
-                Text { horizontal-stretch: 1; text: root.voce.ultimo; color: Tema.testo-fioco; font-size: 12px; overflow: elide; vertical-alignment: center; }
+                if root.voce.bozza: Text { text: "Bozza:"; color: Tema.rosso-errore; font-size: 12px * Tema.k; vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: root.voce.ultimo; color: Tema.testo-fioco; font-size: 12px * Tema.k; overflow: elide; vertical-alignment: center; }
                 if root.voce.non-letti > 0: Contatore { numero: root.voce.non-letti; }
+            }
+        }
+    }
+}
+
+/// Una persona, un gruppo o un canale trovati cercando.
+component RigaTrovata inherits VerticalLayout {
+    in property <VoceTrovata> voce;
+    if root.voce.titolo != "": Text { height: 28px * Tema.k; text: root.voce.titolo; color: Tema.testo-spento; font-size: 11px * Tema.k; font-weight: 700; vertical-alignment: center; }
+    Rectangle {
+        height: 56px * max(1, Tema.k);
+        border-radius: Tema.raggio-m;
+        background: tocco.has-hover ? Tema.velo-04 : transparent;
+        tocco := TouchArea { mouse-cursor: pointer; clicked => { Stato.apri-trovato(root.voce.id); } }
+        Tondo { iniziali: root.voce.iniziali; x: 9px; }
+        HorizontalLayout {
+            padding-left: 55px;
+            padding-right: 9px;
+            VerticalLayout {
+                alignment: center;
+                Text { height: 18px * Tema.k; text: root.voce.nome; color: Tema.testo; font-size: 13px * Tema.k; font-weight: 700; overflow: elide; vertical-alignment: center; }
+                if root.voce.sotto != "": Text { height: 19px * Tema.k; text: root.voce.sotto; color: Tema.testo-fioco; font-size: 12px * Tema.k; overflow: elide; vertical-alignment: center; }
             }
         }
     }
@@ -125,8 +147,8 @@ component RigaVai inherits Rectangle {
         padding-left: 55px;
         padding-right: 9px;
         spacing: 6px;
-        Text { horizontal-stretch: 1; text: root.scritta; color: root.indietro ? Tema.testo : root.colore; font-size: 13px; font-weight: 700; overflow: elide; vertical-alignment: center; }
-        if root.non-letti > 0: VerticalLayout { alignment: center; Text { text: root.non-letti; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px; font-weight: 600; } }
+        Text { horizontal-stretch: 1; text: root.scritta; color: root.indietro ? Tema.testo : root.colore; font-size: 13px * Tema.k; font-weight: 700; overflow: elide; vertical-alignment: center; }
+        if root.non-letti > 0: VerticalLayout { alignment: center; Text { text: root.non-letti; color: Tema.testo-fioco; font-family: Tema.mono; font-size: 11px * Tema.k; font-weight: 600; } }
     }
 }
 
@@ -213,7 +235,7 @@ export component Laterale inherits Rectangle {
                     campo := TextInput {
                         text <=> Stato.cercato;
                         color: Tema.testo;
-                        font-size: 12.5px;
+                        font-size: 12.5px * Tema.k;
                         vertical-alignment: center;
                         selection-background-color: #ffffff40;
                         selection-foreground-color: Tema.bianco;
@@ -224,7 +246,7 @@ export component Laterale inherits Rectangle {
                         }
                     }
                 }
-                if Stato.cercato == "": Text { x: 11px; text: "Cerca"; color: Tema.testo-spento; font-size: 12.5px; vertical-alignment: center; }
+                if Stato.cercato == "": Text { x: 11px; text: "Cerca"; color: Tema.testo-spento; font-size: 12.5px * Tema.k; vertical-alignment: center; }
             }
         }
 
@@ -240,7 +262,8 @@ export component Laterale inherits Rectangle {
                 spacing: 3px;
                 if Stato.archiviate > 0: RigaVai { scritta: "Archiviate"; non-letti: Stato.archiviate-non-letti; premuto => { Stato.apri-archivio(); } }
                 for v in Stato.chat: RigaChat { voce: v; }
-                if Stato.chat.length == 0: Text { text: Stato.barra-ridotta ? "—" : Stato.passo != "" ? (Stato.servizio == 0 ? "WhatsApp" : "Telegram") + " non è collegato" : Stato.elenco-vuoto; color: Tema.testo-spento; font-size: 12px; horizontal-alignment: center; min-height: 40px; vertical-alignment: center; wrap: word-wrap; }
+                for v in Stato.trovati: RigaTrovata { voce: v; }
+                if Stato.chat.length == 0 && Stato.trovati.length == 0: Text { text: Stato.barra-ridotta ? "—" : Stato.passo != "" ? (Stato.servizio == 0 ? "WhatsApp" : "Telegram") + " non è collegato" : Stato.elenco-vuoto; color: Tema.testo-spento; font-size: 12px * Tema.k; horizontal-alignment: center; min-height: 40px; vertical-alignment: center; wrap: word-wrap; }
             }
         }
 
@@ -248,6 +271,6 @@ export component Laterale inherits Rectangle {
         Rectangle { height: 10px; }
         Rectangle { height: 1px; background: Tema.filo-fioco; }
         Rectangle { height: 12px; }
-        Text { text: Stato.senza-rete ? (Stato.barra-ridotta ? "off" : (Stato.servizio == 0 ? "WhatsApp" : "Telegram") + ": senza rete") : "v" + Stato.versione; color: Stato.senza-rete ? Tema.rosso-errore : Tema.testo-spento; font-family: Tema.mono; font-size: 11px; font-weight: 600; horizontal-alignment: root.ridotta ? center : left; }
+        Text { text: Stato.senza-rete ? (Stato.barra-ridotta ? "off" : (Stato.servizio == 0 ? "WhatsApp" : "Telegram") + ": senza rete") : "v" + Stato.versione; color: Stato.senza-rete ? Tema.rosso-errore : Tema.testo-spento; font-family: Tema.mono; font-size: 11px * Tema.k; font-weight: 600; horizontal-alignment: root.ridotta ? center : left; }
     }
 }

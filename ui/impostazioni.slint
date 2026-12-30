@@ -12,13 +12,30 @@ component Voce inherits HorizontalLayout {
     VerticalLayout {
         horizontal-stretch: 1;
         spacing: 2px;
-        Text { text: root.scritta; color: Tema.testo; font-size: 14px; font-weight: 700; }
-        Text { text: root.detto; color: Tema.testo-fioco; font-size: 12px; wrap: word-wrap; }
+        Text { text: root.scritta; color: Tema.testo; font-size: 14px * Tema.k; font-weight: 700; }
+        Text { text: root.detto; color: Tema.testo-fioco; font-size: 12px * Tema.k; wrap: word-wrap; }
     }
     VerticalLayout { alignment: center; Leva { accesa: root.accesa; cambiata(v) => { Stato.interruttore(root.nome, v); } } }
 }
 
-component Titolo inherits Text { color: Tema.testo-spento; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
+component Titolo inherits Text { color: Tema.testo-spento; font-size: 11px * Tema.k; font-weight: 700; letter-spacing: 0.6px; }
+
+// Una fra tre.
+component Misura inherits Rectangle {
+    in property <string> quale;
+    in property <string> scritta;
+    property <bool> accesa: Stato.testi == root.quale;
+    width: detto.preferred-width + 28px;
+    height: 34px * max(1, Tema.k);
+    border-radius: Tema.raggio;
+    border-width: 1px;
+    border-color: self.accesa ? Tema.rosso : tocco.has-hover ? Tema.filo : Tema.filo-scatola;
+    background: self.accesa ? Tema.rosso : transparent;
+    detto := Text { text: root.scritta; color: Tema.bianco; font-size: 13px * Tema.k; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { Stato.testi-cambia(root.quale); } }
+    accessible-role: button;
+    accessible-label: "Testi: " + root.scritta;
+}
 
 // «Esci» si preme due volte.
 component Uscita inherits HorizontalLayout {
@@ -28,7 +45,7 @@ component Uscita inherits HorizontalLayout {
     in property <string> avverte;
     property <bool> sicuro;
     spacing: 16px;
-    Text { horizontal-stretch: 1; text: root.sicuro ? root.avverte : root.detto; color: Tema.testo-fioco; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }
+    Text { horizontal-stretch: 1; text: root.sicuro ? root.avverte : root.detto; color: Tema.testo-fioco; font-size: 13px * Tema.k; vertical-alignment: center; wrap: word-wrap; }
     Tasto { scritta: root.sicuro ? "ESCI DAVVERO" : "ESCI DA " + root.nome; principale: root.sicuro; premuto => { if root.sicuro { root.sicuro = false; Stato.esci(root.quale); } else { root.sicuro = true; } } }
 }
 
@@ -42,7 +59,23 @@ export component Impostazioni inherits Flickable {
         spacing: 16px;
         alignment: start;
         max-width: 720px;
-        Text { text: "IMPOSTAZIONI"; color: Tema.testo; font-size: 20px; font-weight: 800; }
+        Text { text: "IMPOSTAZIONI"; color: Tema.testo; font-size: 20px * Tema.k; font-weight: 800; }
+        Titolo { text: "ASPETTO"; }
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text { text: "Dimensione dei testi"; color: Tema.testo; font-size: 14px * Tema.k; font-weight: 700; }
+                Text { text: "Vale anche per le emoji."; color: Tema.testo-fioco; font-size: 12px * Tema.k; }
+            }
+            VerticalLayout { alignment: center; Misura { quale: "piccolo"; scritta: "Piccolo"; } }
+            VerticalLayout { alignment: center; Misura { quale: "medio"; scritta: "Medio"; } }
+            VerticalLayout { alignment: center; Misura { quale: "grande"; scritta: "Grande"; } }
+        }
+        Voce { nome: "sticker"; scritta: "Sticker"; detto: "Funzione pesante."; accesa: Stato.con-sticker; }
+        Rectangle { height: 1px; background: Tema.filo-fioco; }
         Titolo { text: "AVVISI"; }
         Voce { nome: "avvisi"; scritta: "Avvisi di Windows"; detto: "Un avviso per ogni messaggio nuovo, tranne le chat silenziate e i canali."; accesa: Stato.avvisi; }
         Voce { nome: "suono"; scritta: "Suono"; detto: "Gli avvisi suonano."; accesa: Stato.suono; }
@@ -53,7 +86,7 @@ export component Impostazioni inherits Flickable {
         Voce { nome: "tieni_file"; scritta: "Tieni foto e video sul PC"; detto: "Spento, foto, video, GIF, vocali e audio si eliminano dal PC quando lasci la chat: per riaverli si riscaricano. I documenti restano."; accesa: Stato.tieni-file; }
         if root.dentro: HorizontalLayout {
             spacing: 16px;
-            Text { horizontal-stretch: 1; text: root.sicuro-file ? "Elimina dal PC foto, video e documenti scaricati, comprese le modifiche che hai fatto ai documenti. Su Telegram restano; WhatsApp li tiene per poco, poi serve il telefono acceso. Premi ancora per eliminare." : Stato.spazio; color: Tema.testo-fioco; font-size: 13px; vertical-alignment: center; wrap: word-wrap; }
+            Text { horizontal-stretch: 1; text: root.sicuro-file ? "Elimina dal PC foto, video e documenti scaricati, comprese le modifiche che hai fatto ai documenti. Su Telegram restano; WhatsApp li tiene per poco, poi serve il telefono acceso. Premi ancora per eliminare." : Stato.spazio; color: Tema.testo-fioco; font-size: 13px * Tema.k; vertical-alignment: center; wrap: word-wrap; }
             Tasto { scritta: root.sicuro-file ? "ELIMINA DAVVERO" : "ELIMINA TUTTI"; principale: root.sicuro-file; premuto => { if root.sicuro-file { root.sicuro-file = false; Stato.svuota(); } else { root.sicuro-file = true; } } }
         }
         Rectangle { height: 1px; background: Tema.filo-fioco; }
@@ -65,6 +98,6 @@ export component Impostazioni inherits Flickable {
         if root.dentro: Titolo { text: "ACCOUNT"; }
         if Stato.telegram-dentro: Uscita { quale: 1; nome: "TELEGRAM"; detto: "Telegram è collegato su questo PC."; avverte: "Per rientrare servirà di nuovo il codice. Premi ancora per uscire."; }
         if Stato.whatsapp-dentro: Uscita { quale: 0; nome: "WHATSAPP"; detto: "WhatsApp è collegato su questo PC. Il telefono va acceso almeno una volta ogni 14 giorni."; avverte: "Le chat di WhatsApp spariscono da questo PC, non dal telefono; per rientrare servirà un altro codice QR. Premi ancora per uscire."; }
-        Text { text: "App non ufficiale. Telegram passa dalla sua API, con TDLib; WhatsApp da whatsmeow, che WhatsApp non autorizza."; color: Tema.testo-spento; font-size: 12px; }
+        Text { text: "App non ufficiale. Telegram passa dalla sua API, con TDLib; WhatsApp da whatsmeow, che WhatsApp non autorizza."; color: Tema.testo-spento; font-size: 12px * Tema.k; }
     }
 }

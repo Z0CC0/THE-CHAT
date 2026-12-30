@@ -1,5 +1,6 @@
 fn main() {
     slint_build::compile("ui/principale.slint").unwrap();
+    thorvg();
     println!("cargo:rerun-if-changed=ui/immagini/icona.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut r = winresource::WindowsResource::new();
@@ -12,4 +13,20 @@ fn main() {
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><asmv3:application xmlns:asmv3="urn:schemas-microsoft-com:asm.v3"><asmv3:windowsSettings xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings"><heapType>SegmentHeap</heapType></asmv3:windowsSettings></asmv3:application></assembly>"#);
         r.compile().unwrap();
     }
+}
+
+/// ThorVG 1.1.2, che disegna gli sticker vettoriali: solo il disegno su processore e il formato Lottie, senza espressioni.
+fn thorvg() {
+    let (base, fuori) = (std::path::Path::new("strumenti/thorvg"), std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()));
+    std::fs::write(fuori.join("config.h"), "#pragma once\n#define THORVG_CAPI_BINDING_SUPPORT 1\n#define THORVG_CPU_ENGINE_SUPPORT 1\n#define THORVG_LOTTIE_LOADER_SUPPORT 1\n#define THORVG_VERSION_STRING \"1.1.2\"\n").unwrap();
+    let mut b = cc::Build::new();
+    b.cpp(true).std("c++14").warnings(false).define("TVG_STATIC", None).define("_DEFAULT_SOURCE", None).include(&fuori).include(base.join("inc"));
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { b.define("NOMINMAX", None).flag("/EHsc"); } else { for f in ["-fno-exceptions", "-fno-rtti", "-fno-math-errno"] { b.flag_if_supported(f); } }
+    for c in ["renderer", "renderer/cpu_engine", "common", "bindings/capi", "loaders/raw", "loaders/lottie"] {
+        let c = base.join("src").join(c);
+        b.include(&c);
+        for f in std::fs::read_dir(&c).unwrap().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "cpp")) { b.file(f); }
+    }
+    b.include(base.join("src/loaders/lottie/rapidjson")).compile("thorvg");
+    println!("cargo:rerun-if-changed=strumenti/thorvg");
 }

@@ -67,6 +67,8 @@ pub struct Allegato {
     pub mini: String,
     /// Quanto dura un vocale o un audio; 0 se non si sa.
     pub secondi: i64,
+    /// Perche' l'ultimo scaricamento non e' riuscito, e quale volta era (lo dice solo il ponte di WhatsApp).
+    pub guasto: String, pub guasto_giro: i64,
 }
 
 /// Una delle chat dentro un gruppo diviso in argomenti.
@@ -112,6 +114,10 @@ pub struct Modello {
     pub fissati: HashMap<(i64, i64), Vec<Messaggio>>,
     /// Cresce quando `fissati` non vale piu': una risposta partita prima si butta.
     pub fissati_giro: u64,
+    /// Le chat aperte dalla ricerca: finche' non ci si scrive non stanno in nessun elenco, ma si possono nominare.
+    pub cercate: HashSet<i64>,
+    /// I gruppi e i canali a cui si e' chiesto di entrare, e decide chi li amministra.
+    pub richiesti: HashSet<i64>,
     /// Cresce a ogni cambiamento che si vede: la finestra rilegge quando cambia.
     pub revisione: u64,
 }
@@ -137,11 +143,18 @@ fn allegato(file: Option<&Object>, nome: &str) -> Option<Allegato> {
     Some(Allegato {
         id: n(f, "id"), nome: nome.into(), byte, percento: passati.map(|p| (p * 100 / byte.max(1)).clamp(0, 99)),
         percorso: locale.filter(|l| b(l, "is_downloading_completed")).map(|l| t(l, "path").to_string()).filter(|p| !p.is_empty()),
+        guasto: locale.map(|l| t(l, "guasto").to_string()).unwrap_or_default(), guasto_giro: locale.map_or(0, |l| n(l, "guasto_giro")),
         ..Allegato::default()
     })
 }
 
 fn mini(o: &Object) -> String { ogg(o, "minithumbnail").map(|m| t(m, "data").to_string()).unwrap_or_default() }
+
+/// Uno sticker, con le sue misure. Il nome dice il formato.
+pub fn sticker(s: &Object) -> Option<Allegato> {
+    let nome = match ogg(s, "format").map(tipo) { Some("stickerFormatTgs") => "sticker.tgs", Some("stickerFormatWebm") => "sticker.webm", _ => "sticker.webp" };
+    Some(Allegato { largo: n(s, "width"), alto: n(s, "height"), ..allegato(ogg(s, "sticker"), nome)? })
+}
 
 /// Il tipo in una parola, il testo (o la didascalia) e il file di un contenuto.
 fn contenuto(c: &Object) -> (String, String, Option<Allegato>) {
@@ -166,7 +179,7 @@ fn contenuto(c: &Object) -> (String, String, Option<Allegato>) {
         "messageAnimation" => ("gif", did(), di("animation", "animation", "gif.mp4")),
         "messageVoiceNote" => ("vocale", did(), di("voice_note", "voice", "vocale.ogg")),
         "messageVideoNote" => ("videomessaggio", String::new(), di("video_note", "video", "video.mp4")),
-        "messageSticker" => ("sticker", ogg(c, "sticker").map(|s| t(s, "emoji").to_string()).unwrap_or_default(), None),
+        "messageSticker" => { let s = ogg(c, "sticker"); ("sticker", s.map(|s| t(s, "emoji").to_string()).unwrap_or_default(), s.and_then(sticker)) }
         "messageAnimatedEmoji" => ("testo", t(c, "emoji").to_string(), None),
         "messageCall" => ("chiamata", String::new(), None),
         "messageLocation" => ("posizione", String::new(), None),
@@ -257,6 +270,9 @@ impl Modello {
         v
     }
 
+    /// Se la chat sta nell'elenco o nell'archivio.
+    pub fn in_elenco(&self, id: i64) -> bool { self.chat.get(&id).is_some_and(|c| c.ordine != 0 || c.ordine_archivio != 0) }
+
     /// Prima l'elenco principale, poi l'archivio.
     pub fn tutte(&self) -> Vec<&Chat> { [self.in_ordine(), self.archiviate()].concat() }
 
@@ -332,8 +348,13 @@ impl Modello {
     fn muta(o: Option<&Object>) -> Option<bool> { o.filter(|s| !b(s, "use_default_mute_for")).map(|s| n(s, "mute_for") > 0) }
 
     fn lasciato(&mut self, gruppo: &Object) {
-        let fuori = ogg(gruppo, "status").is_some_and(|s| ["chatMemberStatusLeft", "chatMemberStatusBanned"].contains(&tipo(s)));
-        if fuori { self.lasciati.insert(n(gruppo, "id")); } else { self.lasciati.remove(&n(gruppo, "id")); }
+        let fuori = ogg(gruppo, "status").is_some_and(|s| ["chatMemberStatusLeft", "chatMemberStatusBanned"].contains(&tipo(s)) || (tipo(s) == "chatMemberStatusRestricted" && !b(s, "is_member")));
+        if fuori { self.lasciati.insert(n(gruppo, "id")); } else { self.lasciati.remove(&n(gruppo, "id")); self.richiesti.remove(&n(gruppo, "id")); }
+    }
+
+    /// Un gruppo o un canale di Telegram che si legge da fuori: «si» se ci si puo' unire, «chiesto» se si aspetta un si'.
+    pub fn da_unirsi(&self, c: &Chat) -> Option<&'static str> {
+        (c.id < -1_000_000_000_000 && matches!(c.genere, Genere::Gruppo | Genere::Canale) && self.lasciati.contains(&c.altro)).then(|| if self.richiesti.contains(&c.altro) { "chiesto" } else { "si" })
     }
 
     /// Un gruppo o un canale in cui si e' ancora: si lascia. Il resto si elimina.
@@ -346,6 +367,8 @@ impl Modello {
         self.persone.retain(|id, _| resta(id));
         self.membri.retain(|id, _| resta(id));
         self.lasciati.retain(resta);
+        self.cercate.retain(resta);
+        self.richiesti.retain(resta);
         if quale == TELEGRAM { self.forum.clear(); self.argomenti.clear(); self.vecchi.clear(); self.mute = [false; 3] }
         self.servizi[quale] = Servizio::default();
     }

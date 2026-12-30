@@ -157,7 +157,7 @@ def giro():
     aspetta("l'avviso dice l'argomento", lambda: avvisi()[-1]["titolo"] == "Gruppo Argomenti · Compiti")
     ok("negli altri non arriva", len(dati("messaggi.list", G, "argomento=3")) == 4)
     tc("chat.segna", G, "letta=true"); aspetta("letti tutti gli argomenti", lambda: sum(x["non_letti"] for x in A().values()) == 0)
-    tc("chat.apri", G, "argomento=3"); r = http_("/revisione", {})[1]; ok("chat.apri porta all'argomento", (r["apri"], r["apri_argomento"]) == (-1000000000043, 3), r)
+    tc("chat.apri", G, "argomento=3"); r = http_("/attendi", {"revisione": -1})[1]; ok("chat.apri porta all'argomento", (r["apri"], r["apri_argomento"]) == (-1000000000043, 3), r)
     # i file
     f = lambda nome: [x for x in V(argomento=3)["aperta"]["messaggi"] if x["file"] == nome][0]
     ok("un documento dice nome e peso", (f("programma gita.pdf")["byte"], f("programma gita.pdf")["percorso"]) == (245760, None))

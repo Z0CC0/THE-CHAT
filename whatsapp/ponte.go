@@ -29,36 +29,40 @@ import (
 
 type Ponte struct {
 	// Protegge tutto cio' che segue, e l'archivio. Mai tenuto durante una richiesta alla rete.
-	mu            sync.Mutex
-	finendo       sync.Mutex
-	cartella      string
-	file_         string
-	chiave        string
-	archivio      *sql.DB
-	db            *sql.Conn
-	suo           *sql.DB // il database di whatsmeow
-	cli           *whatsmeow.Client
-	rete          Rete
-	ids           map[string]int64
-	jid           map[int64]types.JID
-	ultimoId      int64
-	chat          map[int64]*Chat
-	nomi, detti   map[int64]string
-	io            int64
-	pronto        bool
-	recuperato    bool // i messaggi arrivati a programma spento sono finiti: da qui in poi si avvisa
-	togliArchivio bool
-	traffico      map[int64]*Traffico
-	attese        map[string]chan *events.MediaRetry
-	chiesti       map[int64]int64 // per chat, il messaggio piu' vecchio da cui si e' gia' chiesta la storia al telefono
-	guardata      int64
-	presente      bool
-	finoA         time.Time
-	rinnovata     bool
-	importato     time.Time // l'ultimo pezzo di storia: dopo, la memoria usata torna a Windows
-	fermaQR       context.CancelFunc
-	invii         chan func()
-	profili       chan int64
+	mu             sync.Mutex
+	finendo        sync.Mutex
+	cartella       string
+	file_          string
+	chiave         string
+	archivio       *sql.DB
+	db             *sql.Conn
+	suo            *sql.DB // il database di whatsmeow
+	cli            *whatsmeow.Client
+	rete           Rete
+	ids            map[string]int64
+	jid            map[int64]types.JID
+	ultimoId       int64
+	chat           map[int64]*Chat
+	nomi, detti    map[int64]string
+	io             int64
+	pronto         bool
+	recuperato     bool // i messaggi arrivati a programma spento sono finiti: da qui in poi si avvisa
+	togliArchivio  bool
+	traffico       map[int64]*Traffico
+	ricarichi      map[string]chan rispostaSticker // per sha: chi aspetta uno sticker dal telefono
+	chiestiSticker map[string][][]byte             // per richiesta, gli sha chiesti
+	daChiedere     [][]byte
+	guasti         map[int64]guasto // per file, perche' l'ultimo scaricamento non e' riuscito
+	attese         map[string]chan *events.MediaRetry
+	chiesti        map[int64]int64 // per chat, il messaggio piu' vecchio da cui si e' gia' chiesta la storia al telefono
+	guardata       int64
+	presente       bool
+	finoA          time.Time
+	rinnovata      bool
+	importato      time.Time // l'ultimo pezzo di storia: dopo, la memoria usata torna a Windows
+	fermaQR        context.CancelFunc
+	invii          chan func()
+	profili        chan int64
 }
 
 func parse(j string) (types.JID, error) { return types.ParseJID(j) }
@@ -82,6 +86,8 @@ func nuovo() *Ponte {
 
 func (p *Ponte) azzera() {
 	p.ids, p.jid, p.chat, p.nomi, p.detti = map[string]int64{}, map[int64]types.JID{}, map[int64]*Chat{}, map[int64]string{}, map[int64]string{}
+	p.guasti = map[int64]guasto{}
+	p.ricarichi, p.chiestiSticker, p.daChiedere = map[string]chan rispostaSticker{}, map[string][][]byte{}, nil
 	p.traffico, p.attese, p.chiesti = map[int64]*Traffico{}, map[string]chan *events.MediaRetry{}, map[int64]int64{}
 	p.ultimoId, p.io, p.pronto, p.recuperato, p.guardata, p.presente, p.cli, p.rete, p.db = base, 0, false, false, 0, false, nil, nil, nil
 }
@@ -130,11 +136,13 @@ func (p *Ponte) parametri(o O) error {
 	}
 	p.cli = whatsmeow.NewClient(d, waLog.Noop)
 	p.cli.InitialAutoReconnect = true
-	p.rete = p.cli
+	p.cli.EmitAppStateEventsOnFullSync = false
+	p.rete = vera{p.cli}
 	p.cli.AddEventHandler(p.novita)
 	if e := p.caricaTutto(); e != nil {
 		return e
 	}
+	p.vecchiSticker()
 	finta(p)
 	if d.ID == nil {
 		p.mostraQR("", "")
@@ -251,6 +259,9 @@ func (p *Ponte) novita(ev any) {
 		p.fermo("WhatsApp ha chiuso questo collegamento perché se ne è aperto un altro uguale: riavvia THE CHAT")
 		return
 	case *events.Message:
+		if p.rispostaDelTelefono(e) {
+			return
+		}
 		if e.Message.GetSecretEncryptedMessage() != nil {
 			if m, x := p.cli.DecryptSecretEncryptedMessage(sfondo, e); x == nil {
 				e.Message = m
@@ -267,6 +278,7 @@ func (p *Ponte) novita(ev any) {
 		p.entra()
 		p.mu.Unlock()
 		go p.gruppi()
+		go p.chiediSticker()
 		return
 	}
 	p.mu.Lock()
@@ -286,6 +298,7 @@ func (p *Ponte) novita(ev any) {
 			p.registra(&events.Message{Info: e.Info, IsViewOnce: true}, true)
 		}
 	case *events.HistorySync:
+		p.dallaStoria(e.Data)
 		p.storia(e.Data)
 		p.importato = time.Now()
 	case *events.Receipt:
@@ -306,6 +319,8 @@ func (p *Ponte) novita(ev any) {
 		p.rinomina(p.idDi(e.JID, e.JIDAlt))
 	case *events.BusinessName:
 		p.rinomina(p.idDi(e.JID))
+	case *events.AppState:
+		p.preferito(e)
 	case *events.AppStateSyncComplete:
 		p.riallinea()
 	case *events.Picture:
@@ -331,7 +346,7 @@ func (p *Ponte) novita(ev any) {
 	case *events.GroupInfo:
 		p.gruppoCambiato(e)
 	case *events.Pin:
-		if c := p.nota(e.JID); c != nil {
+		if c := p.nota(e.JID); c != nil && !e.FromFullSync {
 			c.Fissata = 0
 			if e.Action.GetPinned() {
 				c.Fissata = e.Timestamp.Unix()
@@ -339,7 +354,7 @@ func (p *Ponte) novita(ev any) {
 			p.spostata(c)
 		}
 	case *events.Archive:
-		if c := p.nota(e.JID); c != nil {
+		if c := p.nota(e.JID); c != nil && !e.FromFullSync {
 			c.Arch = e.Action.GetArchived()
 			if c.Arch {
 				c.Fissata = 0
@@ -360,7 +375,7 @@ func (p *Ponte) novita(ev any) {
 			manda("updateChatNotificationSettings", O{"chat_id": c.ID, "notification_settings": c.avvisi()})
 		}
 	case *events.MarkChatAsRead:
-		if c := p.nota(e.JID); c != nil {
+		if c := p.nota(e.JID); c != nil && !e.FromFullSync {
 			if e.Action.GetRead() {
 				if m := p.ultimo(c.ID); m != nil && m.Data <= e.Timestamp.Unix()+1 {
 					p.letti(c, m.ID)
@@ -369,6 +384,9 @@ func (p *Ponte) novita(ev any) {
 			p.segna(c, !e.Action.GetRead())
 		}
 	case *events.UnarchiveChatsSetting:
+		if e.FromFullSync {
+			return // rileggendo gli sticker: il resto si sa gia'
+		}
 		p.togliArchivio = e.Action.GetUnarchiveChats()
 		v := "0"
 		if p.togliArchivio {

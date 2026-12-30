@@ -54,10 +54,13 @@ commands, describe, events).
 | `chat.read chat=…` | una chat, senza messaggi |
 | `chat.apri chat=…` | la mostra nella finestra |
 | `chat.fissa`, `chat.silenzia`, `chat.archivia`, `chat.segna` | fissata, silenziata, archiviata, letta (`true`/`false`): valgono anche sul telefono |
+| `!chat.unisciti` | entra in un gruppo o canale pubblico di Telegram (serve `ai_invia`) |
 | `!chat.esci` | esce da un gruppo o canale (serve `ai_invia`); su WhatsApp la chat resta, poi `chat.elimina` |
 | `!chat.elimina` | toglie una chat e i suoi messaggi, solo per l'utente (serve `ai_invia`); da un gruppo prima si esce |
 | `messaggi.list chat=… [quanti=] [prima_di=]` | gli ultimi messaggi, dal piu' vecchio |
 | `messaggi.cerca testo=… [chat=]` | cerca in una chat o in tutte |
+| `contatti.cerca testo=… [servizio=]` | cerca persone, gruppi e canali, anche senza una chat |
+| `contatti.apri contatto=…` | apre nella finestra la chat con uno di loro; non invia niente |
 | `messaggi.scarica chat=… messaggio=…` | scarica il file di un messaggio e ne da' il percorso |
 | `messaggi.bozza chat=… testo=…` | scrive nella casella, non invia; sostituisce la bozza che c'era |
 | `!messaggi.invia chat=… testo=… [file=] [risponde_a=]` | invia (serve `ai_invia`) |
@@ -103,5 +106,5 @@ l'errore dice quante.
   `applica` deve suonare la `campana`.
 - Dopo una modifica: `sh strumenti/costruisci.sh finta`, `cargo test`, `python prove\prova.py` (Telegram finto),
   `python prove\ponte.py target\finta\wa-finta.exe` (il ponte da solo), `python prove\due.py` (i due insieme), `python prove\scelta.py` (la
-  finestra: il testo scelto col mouse), `python prove\audio.py` (vocali, link e non letti; muta, col microfono finto), `python prove\fissa.py` (i messaggi fissati), `python prove\storia.py` (la storia lunga e le reazioni), `python prove\faccine.py` (le emoji) e `python "..\THE COMMAND\conformance\check.py" .`.
+  finestra: il testo scelto col mouse), `python prove\audio.py` (vocali, link e non letti; muta, col microfono finto), `python prove\fissa.py` (i messaggi fissati), `python prove\storia.py` (la storia lunga e le reazioni), `python prove\figure.py` (gli sticker, la misura dei testi, i file che non ci sono più), `python prove\cerca.py` (la ricerca dei contatti), `python prove\faccine.py` (le emoji) e `python "..\THE COMMAND\conformance\check.py" .`.
 - Una copia di prova e' un secondo motore: altra `THECHAT_PORT` e altra `THECHAT_DATA`. Mai prove sull'account vero.

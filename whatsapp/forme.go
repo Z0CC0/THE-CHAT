@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -146,13 +147,16 @@ func (p *Ponte) nome(id int64) string {
 	return n
 }
 
-var tipoFile = map[string]string{"foto": "Photo", "video": "Video", "file": "Document", "audio": "Audio", "gif": "Animation", "vocale": "VoiceNote", "videomessaggio": "VideoNote", "profilo": "ProfilePhoto"}
+var tipoFile = map[string]string{"foto": "Photo", "video": "Video", "file": "Document", "audio": "Audio", "gif": "Animation", "vocale": "VoiceNote", "videomessaggio": "VideoNote", "sticker": "Sticker", "profilo": "ProfilePhoto"}
 
 func (p *Ponte) formaFile(f *File) O {
 	if f == nil {
 		return nil
 	}
 	l, r := O{"path": f.Percorso, "is_downloading_completed": f.Percorso != "", "is_downloading_active": false}, O{"is_uploading_active": false}
+	if g := p.guasti[f.ID]; g.testo != "" && f.Percorso == "" {
+		l["guasto"], l["guasto_giro"] = g.testo, g.giro // non e' di TDLib: perche' l'ultimo scaricamento non e' riuscito
+	}
 	if t := p.traffico[f.ID]; t != nil {
 		if t.sale {
 			r = O{"is_uploading_active": true, "uploaded_size": t.fatti.Load()}
@@ -161,6 +165,17 @@ func (p *Ponte) formaFile(f *File) O {
 		}
 	}
 	return O{"@type": "file", "id": f.ID, "size": f.Byte, "local": l, "remote": r}
+}
+
+func (p *Ponte) formaSticker(f *File) O {
+	if f == nil {
+		return O{"emoji": ""}
+	}
+	formato := "stickerFormatWebp"
+	if strings.HasSuffix(f.Nome, ".was") {
+		formato = "stickerFormatTgs"
+	}
+	return O{"@type": "sticker", "emoji": "", "width": f.Largo, "height": f.Alto, "format": O{"@type": formato}, "sticker": p.formaFile(f)}
 }
 
 func (p *Ponte) contenuto(m *Msg) O {
@@ -205,7 +220,7 @@ func (p *Ponte) contenuto(m *Msg) O {
 	case "videomessaggio":
 		return media("messageVideoNote", "video_note", "video")
 	case "sticker":
-		return O{"@type": "messageSticker", "sticker": O{"emoji": m.Testo}}
+		return O{"@type": "messageSticker", "sticker": p.formaSticker(p.file(m.File))}
 	case "chiamata":
 		return O{"@type": "messageCall"}
 	case "posizione":
