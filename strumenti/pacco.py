@@ -32,7 +32,7 @@ def licenze():
         for f in sorted(d.iterdir()) if d else []:
             if f.is_file() and re.match(r"(?i)(.*-)?(licen[sc]e|copying|copyright|notice|unlicense|ofl)", f.name) and f.stat().st_size < 200_000:
                 testi.setdefault(f.read_text(encoding="utf-8", errors="replace").strip(), []).append(nome)
-    t = ["THE CHAT e' sotto licenza MIT (vedi LICENSE). Dentro ci sono anche questi lavori di altri, ognuno con la sua licenza.",
+    t = ["THE CHAT e' sotto licenza PolyForm Noncommercial 1.0.0 con condizioni aggiuntive (vedi LICENSE); la cartella whatsapp e' sotto MIT. Dentro ci sono anche questi lavori di altri, ognuno con la sua licenza.",
          "", "thechat-whatsapp.exe contiene go.mau.fi/libsignal, che e' GPL-3.0: quell'eseguibile, nel suo insieme, si distribuisce",
          "secondo la GPL-3.0. Il suo sorgente completo e' in https://github.com/Z0CC0/THE-CHAT, cartella whatsapp, con le versioni in go.mod.", "", *righe]
     for x, chi in testi.items(): t += ["", "=" * 100, ", ".join(sorted(set(chi))), "=" * 100, x]
