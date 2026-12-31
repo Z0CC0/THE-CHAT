@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.5 — Unreleased
+## 0.1.5 — 2027-01-01 (Windows and Mac)
 
 ### Fixed
 - After the window closes, the engine turns off as soon as the archives are saved, instead of always waiting five seconds.

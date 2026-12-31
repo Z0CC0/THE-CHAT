@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img alt="Windows version" src="https://img.shields.io/badge/Windows%2011-0.1.4-ff1f1f?style=flat-square">
-  <img alt="Mac version" src="https://img.shields.io/badge/macOS%2015%2B-0.1.4-000?style=flat-square">
+  <img alt="Windows version" src="https://img.shields.io/badge/Windows%2011-0.1.5-ff1f1f?style=flat-square">
+  <img alt="Mac version" src="https://img.shields.io/badge/macOS%2015%2B-0.1.5-000?style=flat-square">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-not%20supported-555?style=flat-square">
   <img alt="license" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-000?style=flat-square">
 </p>
@@ -156,21 +156,21 @@ How to read it:
 
 | System | What to download | Version |
 |---|---|---|
-| **Windows** 11 | [`THE-CHAT-0.1.4-installa.exe`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.4), or `-portatile.zip` | 0.1.4 |
-| **macOS** 15 or later, Apple Silicon | [`THE-CHAT-0.1.4-mac.zip`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.4) | 0.1.4 |
+| **Windows** 11 | [`THE-CHAT-0.1.5-installa.exe`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.5), or `-portatile.zip` | 0.1.5 |
+| **macOS** 15 or later, Apple Silicon | [`THE-CHAT-0.1.5-mac.zip`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.5) | 0.1.5 |
 | **Linux**, Macs with an Intel processor | — | Not supported |
 
 ### Windows
 
-- **`THE-CHAT-0.1.4-installa.exe`**: installs it in `%LOCALAPPDATA%\Programs\THE CHAT`, with a shortcut on the desktop and in
+- **`THE-CHAT-0.1.5-installa.exe`**: installs it in `%LOCALAPPDATA%\Programs\THE CHAT`, with a shortcut on the desktop and in
   the Start menu. It does not ask for administrator rights.
-- **`THE-CHAT-0.1.4-portatile.zip`**: extract it wherever you like and open `THE CHAT.exe`.
+- **`THE-CHAT-0.1.5-portatile.zip`**: extract it wherever you like and open `THE CHAT.exe`.
 
 The executables are not signed: Windows may show a warning the first time.
 
 ### Mac
 
-1. Extract `THE-CHAT-0.1.4-mac.zip` and move `THE CHAT.app` to Applications.
+1. Extract `THE-CHAT-0.1.5-mac.zip` and move `THE CHAT.app` to Applications.
 2. Open it. It is not notarized by Apple, so macOS blocks it the first time: go to System Settings → Privacy & Security and
    press "Open Anyway".
 3. When macOS asks, allow notifications and, if you record voice messages, the microphone.
