@@ -126,7 +126,7 @@ def acceso():
     try: return "servizi" in persona("/vista", {})
     except OSError: return False
 def libera():
-    """Se la porta non e' piu' di nessuno. Su Windows la finestra si chiude senza aspettare il motore, che ci mette ancora qualche secondo."""
+    """Se la porta non e' piu' di nessuno. Su Windows la finestra si chiude senza aspettare il motore, che prima salva i suoi archivi."""
     try: socket.create_connection(("127.0.0.1", int(PORTA)), 5).close(); return False
     except OSError: return True
 def mostra(cosa, chat):
@@ -144,7 +144,8 @@ try:
     m.kill(); m.wait(); aspetta("ne riaccende uno, e ha la sua chiave", acceso); entra(); mostra("la finestra lo segue", "Paolo Finto")
     f.wait(40)
     if acceso(): persona("/spegni", {})
-    aspetta("chiusa la finestra, il motore si spegne e lascia la porta", libera, 20)
+    da = time.time(); aspetta("chiusa la finestra, il motore si spegne e lascia la porta", libera, 20)
+    ok("e non aspetta piu' del necessario", time.time() - da < 3, f"{time.time() - da:.1f} s")
     # una finestra con altri dati, come quella di un altro utente che trova la porta occupata da noi
     m = accendi(); entra(); (T / "altra").mkdir(); n = chiesto("openChat"); f = apri_finestra(6, T / "altra"); time.sleep(3); tc("chat.apri", "chat=Sara Esempio"); f.wait(20)
     ok("la finestra di un altro non vede niente e non spegne", chiesto("openChat") == n and m.poll() is None and persona("/attendi", {"revisione": -1})["apri"] == 5)

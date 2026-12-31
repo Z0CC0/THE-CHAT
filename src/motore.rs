@@ -56,6 +56,8 @@ pub struct Motore {
     td: [Mutex<Option<Arc<Td>>>; 2],
     /// La persona ha chiesto il codice QR: senza, il ponte di WhatsApp non resta acceso ad aspettare.
     vuole_qr: AtomicBool,
+    /// Ci si sta spegnendo: un collegamento chiuso non si riapre.
+    spegne: AtomicBool,
     /// Suona quando il modello cambia, o c'e' una chat da aprire: la finestra aspetta questa, non chiede di continuo.
     campana: Arc<Condvar>,
     da_aprire: Mutex<Option<(i64, i64)>>,
@@ -117,7 +119,7 @@ fn questo_computer() -> (&'static str, String) {
 
 impl Motore {
     fn nuovo(cartella: PathBuf, chiave_finestra: String, chiave_terminale: String) -> Arc<Motore> {
-        Arc::new(Motore { cartella, chiave_finestra, chiave_terminale, turno: Mutex::new(()), modello: Arc::default(), td: Default::default(), vuole_qr: AtomicBool::new(false), campana: Arc::default(), da_aprire: Mutex::new(None), viva: Mutex::new(None), in_corso: Mutex::default(), guardata: Mutex::default(), chiesti: Mutex::default(), avvisi: Mutex::default(), fissati_in_corso: Mutex::default() })
+        Arc::new(Motore { cartella, chiave_finestra, chiave_terminale, turno: Mutex::new(()), modello: Arc::default(), td: Default::default(), vuole_qr: AtomicBool::new(false), spegne: AtomicBool::new(false), campana: Arc::default(), da_aprire: Mutex::new(None), viva: Mutex::new(None), in_corso: Mutex::default(), guardata: Mutex::default(), chiesti: Mutex::default(), avvisi: Mutex::default(), fissati_in_corso: Mutex::default() })
     }
 
     /// Il lucchetto del modello si prende e si lascia: chi sta per mettersi ad aspettare non deve perdere il suono.
@@ -145,7 +147,7 @@ impl Motore {
     pub fn accendi_whatsapp(self: &Arc<Self>) -> Result<bool, String> {
         let mut td = prendi(&self.td[WHATSAPP]);
         if td.is_some() { return Ok(true) }
-        if !self.segreti_whatsapp().exists() { return Ok(false) }
+        if self.spegne.load(Ordering::Relaxed) || !self.segreti_whatsapp().exists() { return Ok(false) }
         let (ascolta, lavori) = self.ascoltatore(WHATSAPP);
         let nato = Arc::new(Td::accendi_ponte(&ponte(), ascolta)?);
         *td = Some(nato.clone());
@@ -270,7 +272,7 @@ impl Motore {
                     while td.domanda(chiedi("loadChats").with("chat_list", chiedi(elenco)).with("limit", 100i64), Duration::from_secs(30)).is_ok() {}
                 }
             }
-            "authorizationStateClosed" => { prendi(&self.chiesti).clear(); td.rinasci() }
+            "authorizationStateClosed" => { prendi(&self.chiesti).clear(); if !self.spegne.load(Ordering::Relaxed) { td.rinasci() } }
             _ => {}
         }
     }
@@ -714,14 +716,17 @@ impl Motore {
 
     /// Chiude i database dei due servizi con garbo.
     pub fn spegni(&self) {
+        self.spegne.store(true, Ordering::Relaxed);
         let accesi: Vec<Arc<Td>> = self.td.iter().filter_map(|t| prendi(t).clone()).collect();
         let pulire = !dati::leggi_impostazioni(&self.cartella).0.vale("tieni_file");
         for td in &accesi {
             if pulire { let _ = td.domanda(C::svuota(true, 0), Duration::from_secs(10)); }
             td.manda(chiedi("close"));
         }
+        // un servizio dice «chiuso» solo quando ha gia' salvato i suoi archivi; il limite e' per uno che non risponde piu'
         for _ in 0..50 {
-            if prendi(&self.modello).servizi.iter().all(|s| matches!(s.accesso, Accesso::Chiuso | Accesso::Spento)) { break }
+            let accesi = [WHATSAPP, TELEGRAM].map(|q| prendi(&self.td[q]).is_some());
+            if prendi(&self.modello).servizi.iter().zip(accesi).all(|(s, acceso)| !acceso || matches!(s.accesso, Accesso::Chiuso | Accesso::Spento)) { break }
             std::thread::sleep(Duration::from_millis(100));
         }
     }
