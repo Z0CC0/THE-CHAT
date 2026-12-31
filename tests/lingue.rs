@@ -12,7 +12,7 @@ fn radice() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")) }
 fn sorgenti(cartella: &str, coda: &str) -> Vec<(String, String)> {
     std::fs::read_dir(radice().join(cartella)).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == coda)).map(|p| {
         let t = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
-        let t = t.split("#[cfg(test)]").next().unwrap().lines().map(|r| if r.trim_start().starts_with("//") { "" } else { r }).collect::<Vec<_>>().join("\n");
+        let t = t.split("\n#[cfg(test)]").next().unwrap().lines().map(|r| if r.trim_start().starts_with("//") { "" } else { r }).collect::<Vec<_>>().join("\n");
         (p.file_name().unwrap().to_string_lossy().into_owned(), t)
     }).collect()
 }

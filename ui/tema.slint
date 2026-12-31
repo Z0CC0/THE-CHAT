@@ -41,7 +41,7 @@ export global Tema {
     out property <length> raggio-g: 14px;
     // i caratteri
     out property <string> carattere: "Inter";
-    out property <string> mono: "Consolas";
+    out property <string> mono: Platform.os == OperatingSystemType.macos ? "Menlo" : "Consolas";
     // i tempi: 220 ms con la curva «a foglio», 140 ms i veloci
     out property <duration> durata: 220ms;
     out property <duration> durata-veloce: 140ms;

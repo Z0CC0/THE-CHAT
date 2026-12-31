@@ -2,13 +2,15 @@
    python prove/lingue.py [cartella per le foto]      serve `sh strumenti/costruisci.sh finta`, e il Telegram finto che costruisce prove/prova.py.
    Le foto sono da guardare: ogni schermata due volte, `en-…` e `it-…`. Che ogni testo abbia il suo inglese lo prova `cargo test --test lingue`."""
 import http.client, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time
+from chiave import testata
 
 R = pathlib.Path(__file__).resolve().parent.parent
 T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-lingue-"))
 FOTO = pathlib.Path(sys.argv[1]).resolve() if sys.argv[1:] else T
 FOTO.mkdir(exist_ok=True)
-PORTA, EXE = "8827", R / "target/release"
-AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"), "THECHAT_WAFINTA_QR": "4",
+MAC = sys.platform == "darwin"; E = "" if MAC else ".exe"; VOCE = f"THE CHAT prova {os.getpid()}"
+PORTA, EXE = "8827", pathlib.Path(os.environ.get("THECHAT_ESEGUIBILI") or R / "target/release")
+AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug" / ("libtdjson.dylib" if MAC else "tdjson.dll")), "THECHAT_WHATSAPP": str(R / f"target/finta/wa-finta{E}"), "THECHAT_PORTACHIAVI": VOCE, "THECHAT_WAFINTA_QR": "4",
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl"), "THECHAT_FINTA_SONDAGGI": "1", "THECHAT_WAFINTA_SONDAGGI": "1", "THECHAT_FINTA_DOC": str(T / "gita.pdf")}
 male = []
 
@@ -17,10 +19,10 @@ def ok(cosa, vero, visto=""):
     if not vero: male.append(cosa)
 def http_(via, corpo):
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=30)
-    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json"}); return json.loads(c.getresponse().read())
+    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json", **testata(T / "data")}); return json.loads(c.getresponse().read())
 def prova(id, finestra=True, **p): return http_("/commands", {"id": id, "params": p, "finestra": finestra})
 def comando(id, **p): r = prova(id, **p); assert r["ok"], r; return r["results"][0]["data"]
-def tc(*a): x = subprocess.run([str(EXE / "thechat.exe"), *a], env=AMB, capture_output=True, text=True, encoding="utf-8"); return x.stdout + x.stderr
+def tc(*a): x = subprocess.run([str(EXE / f"thechat{E}"), *a], env=AMB, capture_output=True, text=True, encoding="utf-8"); return x.stdout + x.stderr
 def scelta(): return json.loads((T / "data/settings.json").read_text("utf-8")).get("lingua")
 def chat(nome): return next(c for c in http_("/vista", {})["chat"] if c["nome"] == nome)
 def finestra(*g):
@@ -28,12 +30,12 @@ def finestra(*g):
     for x in g:
         if isinstance(x, int): ora += x
         else: fuori.append(f"{ora}:{x}"); ora += 60
-    r = subprocess.run([str(EXE / "the-chat.exe"), "--gesti", ";".join(fuori + [f"{ora}:esci:"])], env=AMB, timeout=90, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run([str(EXE / f"the-chat{E}"), "--gesti", ";".join(fuori + [f"{ora}:esci:"])], env=AMB, timeout=90, capture_output=True, text=True, encoding="utf-8")
     return {n: json.loads(v) for n, v in re.findall(r"^(\w[\w-]*): (\{.*\})$", r.stdout, re.M)}
 def foto(n): return f"foto:{FOTO / n}.png"
 def due(n): return foto("nasce"), 250, foto(n)      # nascosta, la finestra disegna solo per le foto
 def accendi(): 
-    p = subprocess.Popen([str(EXE / "thechat-engine.exe")], env=AMB, stdout=subprocess.PIPE, text=True); p.stdout.readline(); return p
+    p = subprocess.Popen([str(EXE / f"thechat-engine{E}")], env=AMB, stdout=subprocess.PIPE, text=True); p.stdout.readline(); return p
 ITALIANO = re.compile(r"[àèìòù«»]|\b(il|la|di|del|della|che|non|per|con|una?|gli|sono|solo|dal|dalla|nel)\b")
 # i nomi dei comandi, dei parametri e dei valori non cambiano
 def inglese(t): return not ITALIANO.search(re.sub(r"[a-z]+[._][a-z_]+|\"[^\"]*\"", "", t))
@@ -67,6 +69,7 @@ def testi(l):
     t = tc("commands"); ok(f"{l}: i comandi al terminale", (inglese(t) if en else "apre una chat nella finestra" in t), [x for x in t.splitlines() if not inglese(x)])
     t = "\n".join(tc("describe", c) for c in ("contatti.cerca", "messaggi.sondaggio", "settings.cambia")); ok(f"{l}: e la loro spiegazione", (inglese(t.replace("fuori", "").replace("con_", "")) if en else "la lingua della finestra" in t), [x for x in t.splitlines() if not inglese(x)])
     ok(f"{l}: un avviso di servizio in fondo a una chat", all(inglese(c["ultimo"]) for c in http_("/vista", {})["chat"] if c["ultimo"].startswith(("You ", "Hai "))) == en or not [c for c in http_("/vista", {})["chat"] if c["ultimo"].startswith(("You ", "Hai "))], [c["ultimo"] for c in http_("/vista", {})["chat"]])
+    ok(f"{l}: chi scrive sono sempre «io»", {m["autore"] for m in comando("messaggi.list", chat="Paolo Finto") if m["stato"] != "ricevuto"} == {"io"})
     valori = {c["genere"] for c in comando("chat.list")}; ok(f"{l}: i valori dei dati non cambiano", "privata" in valori and "gruppo" in valori, valori)
 
 def giro():
@@ -79,6 +82,7 @@ def giro():
     time.sleep(0.6); testi("it"); schermate("it")
     comando("settings.cambia", lingua="en"); ok("e si torna all'inglese, anche col comando", scelta() == "en")
     testi("en")
+    r = prova("file.svuota"); ok("in inglese i file si eliminano davvero", r["ok"] and comando("file.spazio")["file"] == 0, r)
 
 m = accendi()
 try:
@@ -89,6 +93,7 @@ try:
     m = accendi(); time.sleep(0.6); ok("aggiornando un'app di prima si resta in italiano", scelta() == "it" and comando("settings.read")["lingua"] == "it", scelta())
 finally:
     m.kill(); m.wait()
+    if MAC: subprocess.run(["security", "delete-generic-password", "-s", VOCE], capture_output=True)
     if not male: time.sleep(0.5); shutil.rmtree(T, ignore_errors=True)
 print(f"\n{len(male)} errori, tracce in {T}" if male else "\ntutto OK")
 sys.exit(bool(male))

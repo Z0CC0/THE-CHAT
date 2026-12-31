@@ -32,8 +32,8 @@ msgstr "THE CHAT becomes a device linked to your WhatsApp, like WhatsApp Web. Wh
 msgid "Sul telefono: WhatsApp › Impostazioni › Dispositivi collegati › Collega un dispositivo, poi inquadra questo codice."
 msgstr "On your phone: WhatsApp › Settings › Linked devices › Link a device, then scan this code."
 
-msgid "Sul sito di Telegram crea un'applicazione (nome a piacere, tipo Desktop) e copia qui api_id e api_hash. Restano su questo PC, cifrati."
-msgstr "On the Telegram website create an application (any name, type Desktop) and copy api_id and api_hash here. They stay on this PC, encrypted."
+msgid "Sul sito di Telegram crea un'applicazione (nome a piacere, tipo Desktop) e copia qui api_id e api_hash. Restano su questo {}, cifrati."
+msgstr "On the Telegram website create an application (any name, type Desktop) and copy api_id and api_hash here. They stay on this {}, encrypted."
 
 msgid "Il tuo numero, col prefisso del Paese."
 msgstr "Your number, with the country code."
@@ -165,8 +165,8 @@ msgstr "Uses more memory."
 msgid "AVVISI"
 msgstr "NOTIFICATIONS"
 
-msgid "Avvisi di Windows"
-msgstr "Windows notifications"
+msgid "Avvisi di {}"
+msgstr "{} notifications"
 
 msgid "Un avviso per ogni messaggio nuovo, tranne le chat silenziate e i canali."
 msgstr "One for every new message, except muted chats and channels."
@@ -183,8 +183,8 @@ msgstr "Stay connected with the window closed"
 msgid "Gli avvisi continuano ad arrivare. Spento, chiudendo la finestra si spegne tutto."
 msgstr "Notifications keep coming. When off, closing the window turns everything off."
 
-msgid "FILE SUL PC"
-msgstr "FILES ON THE PC"
+msgid "FILE SUL {}"
+msgstr "FILES ON THE {}"
 
 msgid "Scarica le foto da sole"
 msgstr "Download photos automatically"
@@ -192,14 +192,14 @@ msgstr "Download photos automatically"
 msgid "Spento, vedi un'anteprima sfocata e la foto si scarica solo quando la premi. Video, GIF e documenti aspettano sempre il clic."
 msgstr "When off, you see a blurred preview and the photo downloads only when you click it. Videos, GIFs and documents always wait for a click."
 
-msgid "Tieni foto e video sul PC"
-msgstr "Keep photos and videos on the PC"
+msgid "Tieni foto e video sul {}"
+msgstr "Keep photos and videos on the {}"
 
-msgid "Spento, foto, video, GIF, vocali e audio si eliminano dal PC quando lasci la chat: per riaverli si riscaricano. I documenti restano."
-msgstr "When off, photos, videos, GIFs, voice messages and audio are deleted from the PC when you leave the chat; you can download them again. Documents stay."
+msgid "Spento, foto, video, GIF, vocali e audio si eliminano dal {} quando lasci la chat: per riaverli si riscaricano. I documenti restano."
+msgstr "When off, photos, videos, GIFs, voice messages and audio are deleted from the {} when you leave the chat; you can download them again. Documents stay."
 
-msgid "Elimina dal PC foto, video e documenti scaricati, comprese le modifiche che hai fatto ai documenti. Su Telegram restano; WhatsApp li tiene per poco, poi serve il telefono acceso. Premi ancora per eliminare."
-msgstr "Deletes downloaded photos, videos and documents from the PC, including any edits you made to the documents. They stay on Telegram; WhatsApp keeps them for a short time, then your phone must be on. Click again to delete."
+msgid "Elimina dal {} foto, video e documenti scaricati, comprese le modifiche che hai fatto ai documenti. Su Telegram restano; WhatsApp li tiene per poco, poi serve il telefono acceso. Premi ancora per eliminare."
+msgstr "Deletes downloaded photos, videos and documents from the {}, including any edits you made to the documents. They stay on Telegram; WhatsApp keeps them for a short time, then your phone must be on. Click again to delete."
 
 msgid "ELIMINA DAVVERO"
 msgstr "REALLY DELETE"
@@ -213,14 +213,14 @@ msgstr "WHAT AI CAN DO FROM THE TERMINAL"
 msgid "Leggere Telegram"
 msgstr "Read Telegram"
 
-msgid "Ciò che l'AI legge esce dal PC, comprese le parole degli altri. I termini di Telegram possono vietarlo: rischi l'accesso all'API."
-msgstr "What the AI reads leaves the PC, including what other people wrote. Telegram's terms may forbid it: you risk losing API access."
+msgid "Ciò che l'AI legge esce dal {}, comprese le parole degli altri. I termini di Telegram possono vietarlo: rischi l'accesso all'API."
+msgstr "What the AI reads leaves the {}, including what other people wrote. Telegram's terms may forbid it: you risk losing API access."
 
 msgid "Leggere WhatsApp"
 msgstr "Read WhatsApp"
 
-msgid "Ciò che l'AI legge esce dal PC, comprese le parole degli altri."
-msgstr "What the AI reads leaves the PC, including what other people wrote."
+msgid "Ciò che l'AI legge esce dal {}, comprese le parole degli altri."
+msgstr "What the AI reads leaves the {}, including what other people wrote."
 
 msgid "Inviare da sola"
 msgstr "Send on its own"
@@ -228,17 +228,17 @@ msgstr "Send on its own"
 msgid "Spento, l'AI prepara solo bozze e INVIA lo premi tu. Acceso, può inviare, modificare, reagire ed eliminare."
 msgstr "When off, the AI only writes drafts and you press SEND. When on, it can send, edit, react and delete."
 
-msgid "Telegram è collegato su questo PC."
-msgstr "Telegram is connected on this PC."
+msgid "Telegram è collegato su questo {}."
+msgstr "Telegram is connected on this {}."
 
 msgid "Per rientrare servirà di nuovo il codice. Premi ancora per uscire."
 msgstr "You will need a new code to log back in. Click again to log out."
 
-msgid "WhatsApp è collegato su questo PC. Il telefono va acceso almeno una volta ogni 14 giorni."
-msgstr "WhatsApp is connected on this PC. Turn your phone on at least once every 14 days."
+msgid "WhatsApp è collegato su questo {}. Il telefono va acceso almeno una volta ogni 14 giorni."
+msgstr "WhatsApp is connected on this {}. Turn your phone on at least once every 14 days."
 
-msgid "Le chat di WhatsApp spariscono da questo PC, non dal telefono; per rientrare servirà un altro codice QR. Premi ancora per uscire."
-msgstr "WhatsApp chats disappear from this PC, not from your phone; you will need a new QR code to log back in. Click again to log out."
+msgid "Le chat di WhatsApp spariscono da questo {}, non dal telefono; per rientrare servirà un altro codice QR. Premi ancora per uscire."
+msgstr "WhatsApp chats disappear from this {}, not from your phone; you will need a new QR code to log back in. Click again to log out."
 
 msgid "App non ufficiale. Telegram passa dalla sua API, con TDLib; WhatsApp da whatsmeow, che WhatsApp non autorizza."
 msgstr "Unofficial app. Telegram goes through its own API, with TDLib; WhatsApp through whatsmeow, which WhatsApp does not authorise."
@@ -313,8 +313,8 @@ msgstr "Save as…"
 msgid "Mostra nella cartella"
 msgstr "Show in folder"
 
-msgid "Apri con Windows"
-msgstr "Open with Windows"
+msgid "Apri con {}"
+msgstr "Open with {}"
 
 msgid "Elimina"
 msgstr "Delete"
@@ -543,8 +543,8 @@ msgstr "The file could not be saved there."
 msgid "Il file non si riesce a scaricare. Riprova più tardi."
 msgstr "The file cannot be downloaded. Try again later."
 
-msgid "Windows non sa leggere questo audio qui dentro: lo apro fuori."
-msgstr "Windows cannot play this audio in here: opening it outside."
+msgid "{} non sa leggere questo audio qui dentro: lo apro fuori."
+msgstr "{} cannot play this audio in here: opening it outside."
 
 msgid "Stai registrando un vocale: prima invialo o annullalo."
 msgstr "You are recording a voice message: send it or cancel it first."
@@ -552,17 +552,20 @@ msgstr "You are recording a voice message: send it or cancel it first."
 msgid "Questa foto non si riesce ad aprire."
 msgstr "This photo cannot be opened."
 
-msgid "Windows non sa leggere questo video qui dentro: lo apro fuori."
-msgstr "Windows cannot play this video in here: opening it outside."
+msgid "{} non sa leggere questo video qui dentro: lo apro fuori."
+msgstr "{} cannot play this video in here: opening it outside."
 
 msgid "Usate di recente"
 msgstr "Recently used"
 
-msgid "Un file sul PC: {}. Più {} di messaggi salvati."
-msgstr "One file on the PC: {}. Plus {} of saved messages."
+msgid "Un file sul {}: {}. Più {} di messaggi salvati."
+msgstr "One file on the {}: {}. Plus {} of saved messages."
 
-msgid "{} file sul PC: {}. Più {} di messaggi salvati."
-msgstr "{} files on the PC: {}. Plus {} of saved messages."
+msgid "{} file sul {}: {}. Più {} di messaggi salvati."
+msgstr "{} files on the {}: {}. Plus {} of saved messages."
+
+msgid "Il motore acceso non riconosce questa finestra: è di un altro utente del computer, di un'altra versione, o usa un'altra cartella dei dati. Spegnilo, o scegli un'altra porta con THECHAT_PORT."
+msgstr "The engine that is on does not recognize this window: it belongs to another user of the computer or to another version, or uses another data folder. Turn it off, or choose another port with THECHAT_PORT."
 
 msgid "La porta del motore è occupata da un altro programma: scegline un'altra con THECHAT_PORT."
 msgstr "The engine port is taken by another program: choose another one with THECHAT_PORT."
@@ -1077,8 +1080,8 @@ msgstr "fields for --fields: id, ora, autore, testo, tipo, file, stato, risponde
 msgid "cerca un testo in una chat, o in tutte"
 msgstr "searches for a text in one chat, or in all of them"
 
-msgid "fields for --fields: id, chat, ora, autore, testo; al massimo 50 risultati, dal più recente\nsu WhatsApp cerca solo nei messaggi arrivati su questo PC"
-msgstr "fields for --fields: id, chat, ora, autore, testo; at most 50 results, from the most recent\non WhatsApp it searches only the messages that arrived on this PC"
+msgid "fields for --fields: id, chat, ora, autore, testo; al massimo 50 risultati, dal più recente\nsu WhatsApp cerca solo nei messaggi arrivati su questo computer"
+msgstr "fields for --fields: id, chat, ora, autore, testo; at most 50 results, from the most recent\non WhatsApp it searches only the messages that arrived on this computer"
 
 msgid "una domanda SQL sull'archivio di WhatsApp, in sola lettura"
 msgstr "an SQL query on the WhatsApp archive, read only"
@@ -1101,8 +1104,8 @@ msgstr "writes a text in the box of the chat, without sending it"
 msgid "vuoto: toglie la bozza"
 msgstr "empty: removes the draft"
 
-msgid "sostituisce la bozza che c'era; su Telegram si vede anche sul telefono, su WhatsApp resta su questo PC"
-msgstr "it replaces the previous draft; on Telegram it shows on the phone too, on WhatsApp it stays on this PC"
+msgid "sostituisce la bozza che c'era; su Telegram si vede anche sul telefono, su WhatsApp resta su questo computer"
+msgstr "it replaces the previous draft; on Telegram it shows on the phone too, on WhatsApp it stays on this computer"
 
 msgid "i pacchetti di sticker, preferiti compresi, nel servizio di una chat"
 msgstr "the sticker packs, favorites included, in the service of a chat"
@@ -1125,8 +1128,8 @@ msgstr "sends a message, a file or a sticker"
 msgid "il messaggio, o la didascalia del file"
 msgstr "the message, or the caption of the file"
 
-msgid "percorso di un file del PC"
-msgstr "path of a file on the PC"
+msgid "percorso di un file del computer"
+msgstr "path of a file on the computer"
 
 msgid "true: il file parte come messaggio vocale; vuole un OGG con audio Opus, senza testo"
 msgstr "true: the file is sent as a voice message; it wants an OGG with Opus audio, without text"
@@ -1203,11 +1206,11 @@ msgstr "deletes a message"
 msgid "true: anche per gli altri; se manca, solo per te"
 msgstr "true: for the others too; if missing, only for you"
 
-msgid "quanto occupano sul PC i file scaricati e il database"
-msgstr "how much space the downloaded files and the database take on the PC"
+msgid "quanto occupano sul computer i file scaricati e il database"
+msgstr "how much space the downloaded files and the database take on the computer"
 
-msgid "elimina dal PC tutti i file scaricati: foto, video, documenti"
-msgstr "deletes all the downloaded files from the PC: photos, videos, documents"
+msgid "elimina dal computer tutti i file scaricati: foto, video, documenti"
+msgstr "deletes all the downloaded files from the computer: photos, videos, documents"
 
 msgid "di tutti e due i servizi; su Telegram restano, e si possono riscaricare; WhatsApp li tiene per poco, poi serve il telefono acceso\nsi perdono le modifiche fatte a un documento scaricato\nnon tocca i file che hai inviato dalle tue cartelle"
 msgstr "of both services; they stay on Telegram, and can be downloaded again; WhatsApp keeps them for a short time, then the phone must be on\nany edits made to a downloaded document are lost\nit does not touch the files you sent from your own folders"
@@ -1227,8 +1230,8 @@ msgstr "false: they are downloaded only on click"
 msgid "false: gli sticker restano una parola, e la finestra usa meno memoria"
 msgstr "false: stickers stay a word, and the window uses less memory"
 
-msgid "false: foto, video, gif, vocali e audio si eliminano dal PC lasciando la chat"
-msgstr "false: photos, videos, gifs, voice messages and audio are deleted from the PC when leaving the chat"
+msgid "false: foto, video, gif, vocali e audio si eliminano dal computer lasciando la chat"
+msgstr "false: photos, videos, gifs, voice messages and audio are deleted from the computer when leaving the chat"
 
 msgid "solo dalla finestra"
 msgstr "only from the window"
@@ -1473,8 +1476,8 @@ msgstr "reading WhatsApp from the terminal is off: the person turns it back on, 
 msgid "da 1 a 1000"
 msgstr "from 1 to 1000"
 
-msgid "file scaricati eliminati dal PC"
-msgstr "downloaded files deleted from the PC"
+msgid "file scaricati eliminati dal computer"
+msgstr "downloaded files deleted from the computer"
 
 msgid "settings.json è di una versione più nuova: non si tocca"
 msgstr "settings.json belongs to a newer version: it is left alone"
@@ -1564,8 +1567,6 @@ msgstr "message deleted for everyone in"
 
 msgid "messaggio eliminato solo per te in"
 msgstr "message deleted only for you in"
-msgid "io"
-msgstr "me"
 
 # l'installatore
 
@@ -1580,3 +1581,53 @@ msgstr "The files are in place, but the shortcut cannot be created: {}"
 
 msgid "Installata, ma non si apre: {}"
 msgstr "Installed, but it does not open: {}"
+
+# solo sul Mac
+
+msgid "Apri {}"
+msgstr "Open {}"
+
+msgid "Esci da {}"
+msgstr "Quit {}"
+
+msgid "Nascondi {}"
+msgstr "Hide {}"
+
+msgid "Ripristina"
+msgstr "Redo"
+
+msgid "Taglia"
+msgstr "Cut"
+
+msgid "Incolla"
+msgstr "Paste"
+
+msgid "Seleziona tutto"
+msgstr "Select All"
+
+msgid "Finestra"
+msgstr "Window"
+
+msgid "Contrai"
+msgstr "Minimize"
+
+msgid "macOS non lascia usare il microfono: si permette da Impostazioni di Sistema, Privacy e sicurezza, Microfono."
+msgstr "macOS does not allow the microphone: turn it on in System Settings, Privacy & Security, Microphone."
+
+msgid "macOS non ha dato numeri casuali"
+msgstr "macOS did not give random numbers"
+
+msgid "il Portachiavi non risponde"
+msgstr "the Keychain does not answer"
+
+msgid "la chiave nel Portachiavi è rovinata"
+msgstr "the key in the Keychain is damaged"
+
+msgid "il Portachiavi non ha dato la chiave (errore {})"
+msgstr "the Keychain did not give the key (error {})"
+
+msgid "nel Portachiavi manca la chiave dei segreti"
+msgstr "the key of the secrets is missing from the Keychain"
+
+msgid "il Portachiavi non ha salvato la chiave"
+msgstr "the Keychain did not save the key"

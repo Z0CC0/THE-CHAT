@@ -2,11 +2,14 @@
    python prove/due.py          serve `sh strumenti/costruisci.sh finta`, e il Telegram finto che costruisce prove/prova.py.
    Da sola: uccide il WhatsApp finto per nome, anche quello di prove/ponte.py."""
 import http.client, json, os, pathlib, subprocess, sys, tempfile, time
+from chiave import testata
 
 R = pathlib.Path(__file__).resolve().parent.parent
 T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-due-"))
 PORTA, EXE = "8813", R / "target/release"
-AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"),
+MAC = sys.platform == "darwin"
+E = "" if MAC else ".exe"
+AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug" / ("libtdjson.dylib" if MAC else "tdjson.dll")), "THECHAT_WHATSAPP": str(R / f"target/finta/wa-finta{E}"), "THECHAT_PORTACHIAVI": f"THE CHAT prova {os.getpid()}",
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_WAFINTA_QR": "1.5", "THECHAT_AVVISI": str(T / "avvisi.jsonl")}
 (T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
 male = []
@@ -15,13 +18,13 @@ def ok(cosa, vero, visto=""):
     print("OK " if vero else "NO ", cosa, "" if vero else f"  <- {visto}")
     if not vero: male.append(cosa)
 def tc(*a, codice=0):
-    p = subprocess.run([str(EXE / "thechat.exe"), *a], env=AMB, capture_output=True, text=True, encoding="utf-8", cwd=T)
+    p = subprocess.run([str(EXE / f"thechat{E}"), *a], env=AMB, capture_output=True, text=True, encoding="utf-8", cwd=T)
     if p.returncode != codice: ok(f"{a}: codice {codice}", False, (p.returncode, p.stdout, p.stderr))
     return p.stdout.strip() if codice == 0 else p.stderr.strip()
 def dati(*a): return json.loads(tc(*a, "--json"))["data"]
 def http_(via, corpo):
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=30)
-    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json"}); return json.loads(c.getresponse().read())
+    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json", **testata(T / "data")}); return json.loads(c.getresponse().read())
 def finestra(id, **p): return http_("/commands", {"id": id, "params": p, "finestra": True})
 def accesso(passo, **p): return http_("/accesso", {"passo": passo, **p})
 def aspetta(cosa, f, secondi=8):
@@ -32,9 +35,11 @@ def aspetta(cosa, f, secondi=8):
     ok(cosa, False, "tempo scaduto")
 def stato(quale): return next(s["stato"] for s in dati("exec", "servizi.list") if s["nome"] == quale)
 def mandato(): return [json.loads(x) for x in open(T / "whatsapp.jsonl", encoding="utf-8")] if (T / "whatsapp.jsonl").exists() else []
-def ponti(): return subprocess.run(["tasklist", "/FI", "IMAGENAME eq wa-finta.exe", "/NH"], capture_output=True, text=True, errors="replace").stdout.count("wa-finta.exe")
+def ponti():
+    if MAC: return len(subprocess.run(["pgrep", "-x", "wa-finta"], capture_output=True, text=True).stdout.split())
+    return subprocess.run(["tasklist", "/FI", "IMAGENAME eq wa-finta.exe", "/NH"], capture_output=True, text=True, errors="replace").stdout.count("wa-finta.exe")
 def accendi(**amb):
-    m = subprocess.Popen([str(EXE / "thechat-engine.exe")], env={**AMB, "THECHAT_FINESTRA": "1", **amb}, stdout=subprocess.PIPE, text=True); m.stdout.readline(); return m
+    m = subprocess.Popen([str(EXE / f"thechat-engine{E}")], env={**AMB, "THECHAT_FINESTRA": "1", **amb}, stdout=subprocess.PIPE, text=True); m.stdout.readline(); return m
 def chat(nome): return next((c for c in dati("exec", "chat.list", "--limit", "0") + dati("exec", "chat.list", "archiviate=true", "--limit", "0") if c["nome"] == nome), {})
 def testi(nome): return [m["testo"] for m in dati("exec", "messaggi.list", f"chat={nome}", "--limit", "0")]
 
@@ -81,7 +86,7 @@ try:
     ok("e poi non piu'", [x for x in mandato() if x[0] == "presenza"][-1][1] == "unavailable")
     ok("invia la persona", finestra("messaggi.invia", chat=marta_id if (marta_id := chat("Marta Esempio")["id"]) else "", testo="Eccomi")["ok"])
     aspetta("arriva la risposta", lambda: testi("Marta Esempio")[-1] == "eco: Eccomi")
-    aspetta("con l'avviso di Windows", lambda: (T / "avvisi.jsonl").exists() and "eco: Eccomi" in open(T / "avvisi.jsonl", encoding="utf-8").read())
+    aspetta("con l'avviso", lambda: (T / "avvisi.jsonl").exists() and "eco: Eccomi" in open(T / "avvisi.jsonl", encoding="utf-8").read())
     ok("e la spunta", next(x for x in dati("exec", "messaggi.list", "chat=Marta Esempio", "--limit", "0") if x["testo"] == "Eccomi")["stato"] == "letto")
     ok("i messaggi di WhatsApp non vanno a Telegram", "Eccomi" not in open(T / "telegram.jsonl", encoding="utf-8").read())
     ok("una gif va come documento", finestra("messaggi.invia", chat=marta_id, file=(open(T / "x.gif", "wb").write(b"GIF89a" + b"\1\0\1\0" + b"\0" * 20), str(T / "x.gif"))[1])["ok"])
@@ -105,10 +110,10 @@ try:
     ok("e non trova piu' la chat", "accepted: one of these" in (x := tc("exec", "messaggi.list", "chat=Marta Esempio", codice=1)) and x.count("Marta Esempio") == 1, x)
     finestra("settings.cambia", ai_whatsapp=True)
     # il ponte cade da solo
-    subprocess.run(["taskkill", "/F", "/IM", "wa-finta.exe"], capture_output=True)
+    subprocess.run(["pkill", "-9", "-x", "wa-finta"] if MAC else ["taskkill", "/F", "/IM", "wa-finta.exe"], capture_output=True)
     aspetta("caduto: si vede, e Telegram resta", lambda: "interrotto" in stato("whatsapp") and stato("telegram") == "collegato")
     aspetta("e si riaccende da solo", lambda: stato("whatsapp") == "collegato" and testi("Marta Esempio")[-2:] != [], 16)
-    c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=20); c.request("POST", "/spegni", "{}", {"Content-Type": "application/json"}); c.getresponse().read()
+    c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=20); c.request("POST", "/spegni", "{}", {"Content-Type": "application/json", **testata(T / "data")}); c.getresponse().read()
     ok("si spegne tutto", m.wait(10) == 0); time.sleep(0.3); ok("anche il ponte", ponti() == 0, ponti())
     m = accendi()
     aspetta("riacceso: ancora collegato, senza codice", lambda: stato("whatsapp") == "collegato")
@@ -119,9 +124,11 @@ try:
     ok("e si puo' ricominciare", accesso("qr")["ok"]); aspetta("con un codice nuovo", lambda: stato("whatsapp") == "collegato")
     m.kill(); time.sleep(0.6); ok("motore ucciso: il ponte finisce da solo", ponti() == 0, ponti())
     m = accendi(THECHAT_ORFANO="2"); http_("/revisione", {"chat": 0, "attiva": True}); finestra("settings.cambia", resta_acceso=True); time.sleep(6.5)
-    ok("finestra sparita, «resta collegato» acceso: il motore resta", m.poll() is None)
-    finestra("settings.cambia", resta_acceso=False)
+    if not MAC:   # sul Mac «resta collegato» tiene viva la finestra: senza di lei il motore non serve
+        ok("finestra sparita, «resta collegato» acceso: il motore resta", m.poll() is None)
+        finestra("settings.cambia", resta_acceso=False)
     aspetta("spento: si spegne da solo", lambda: m.poll() == 0); time.sleep(0.3); ok("col suo ponte", ponti() == 0)
 finally:
     m.kill()
+    if MAC: subprocess.run(["security", "delete-generic-password", "-s", AMB["THECHAT_PORTACHIAVI"]], capture_output=True)   # la chiave di questa prova
 print("tutto OK" if not male else f"{len(male)} NO"); sys.exit(bool(male))

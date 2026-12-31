@@ -2,12 +2,15 @@
    python prove/prova.py          serve `cargo build --release`; costruisce da sola il Telegram finto."""
 import threading
 import http.client, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time
+from chiave import testata
 
 R = pathlib.Path(__file__).resolve().parent.parent
 T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-prova-"))
 PORTA = "8812"
 EXE = R / "target/release"
-AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"),
+MAC = sys.platform == "darwin"
+E = "" if MAC else ".exe"
+AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug" / ("libtdjson.dylib" if MAC else "tdjson.dll")), "THECHAT_PORTACHIAVI": f"THE CHAT prova {os.getpid()}",
        "THECHAT_FINTA_LOG": str(T / "richieste.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl"),
        "THECHAT_FINTA_DOC": str(T / "gita.pdf"), "THECHAT_FINTA_GIF": str(T / "gatto.mp4"), "THECHAT_FINTA_MARE": str(T / "mare.jpg")}
 (T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
@@ -18,7 +21,7 @@ def ok(cosa, vero, visto=""):
     if not vero: male.append(cosa)
 
 def tc(*a, codice=0):
-    p = subprocess.run([str(EXE / "thechat.exe"), *a], env=AMB, capture_output=True, text=True, encoding="utf-8", cwd=T)
+    p = subprocess.run([str(EXE / f"thechat{E}"), *a], env=AMB, capture_output=True, text=True, encoding="utf-8", cwd=T)
     if p.returncode != codice: ok(f"{a}: codice {codice}", False, (p.returncode, p.stdout, p.stderr))
     return p.stdout.strip() if codice == 0 else p.stderr.strip()
 
@@ -26,7 +29,7 @@ def dati(*a): return json.loads(tc(*a, "--json"))["data"]
 
 def http_(via, corpo, host=f"127.0.0.1:{PORTA}", tipo="application/json"):
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=20)
-    c.request("POST", via, json.dumps(corpo), {"Content-Type": tipo, "Host": host})
+    c.request("POST", via, json.dumps(corpo), {"Content-Type": tipo, "Host": host, **testata(T / "data")})
     r = c.getresponse(); return r.status, json.loads(r.read())
 
 def finestra(id, **p): return http_("/commands", {"id": id, "params": p, "finestra": True})[1]
@@ -40,7 +43,7 @@ def aspetta(cosa, f, secondi=8):
 def stato(): return dati("servizi.list")[0]["stato"]
 
 def accendi(**amb):
-    m = subprocess.Popen([str(EXE / "thechat-engine.exe")], env={**AMB, **amb}, stdout=subprocess.PIPE, text=True)
+    m = subprocess.Popen([str(EXE / f"thechat-engine{E}")], env={**AMB, **amb}, stdout=subprocess.PIPE, text=True)
     m.stdout.readline(); return m
 
 def schema():
@@ -203,6 +206,7 @@ try:
     giro(); schema()
 finally:
     m.kill(); m.wait()
+    if MAC: subprocess.run(["security", "delete-generic-password", "-s", AMB["THECHAT_PORTACHIAVI"]], capture_output=True)   # la chiave di questa prova
     if male: print("tracce in", T)
     else: shutil.rmtree(T, ignore_errors=True)
 print(f"\n{len(male)} errori" if male else "\ntutto OK")

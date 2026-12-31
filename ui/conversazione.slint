@@ -54,6 +54,8 @@ component Fumetto inherits VerticalLayout {
     in property <length> largo;       // quanto spazio c'e'
     callback ridai();                 // il cursore torna alla casella
     function menu(x: length, y: length) { Stato.menu-link = ""; Stato.menu-scelto = testo.sotto(x - testo.absolute-position.x, y - testo.absolute-position.y); Stato.menu-messaggio = root.m; Stato.chiedi-reazioni(root.m.id); Stato.menu-x = x; Stato.menu-y = y; Stato.menu = "messaggio"; }
+    property <bool> chiesto: Stato.dove == root.m.id;
+    changed chiesto => { if self.chiesto { Stato.dove-y = root.absolute-position.y; Stato.dove-alto = root.height; } }
     spacing: 8px;
     HorizontalLayout {
         alignment: root.m.mio ? end : start;
@@ -467,6 +469,8 @@ export component Conversazione inherits VerticalLayout {
             self.ferma = self.content-y;
             self.dal-fondo = self.content-height + self.content-y - self.height;
         }
+        property <int> chiesto: Stato.scorre-chiesto;
+        changed chiesto => { Stato.scorre = "alto=" + round(self.content-height / 1px) + " y=" + round(-self.content-y / 1px) + " vista=" + round(self.height / 1px) + " attaccata=" + (Stato.attaccata ? "true" : "false"); }
         changed content-height => { self.sistema(); }
         changed height => { self.sistema(); }
         flicked => {
@@ -611,6 +615,7 @@ export component Conversazione inherits VerticalLayout {
                     wrap: word-wrap;
                     selection-background-color: #ffffff40;
                     selection-foreground-color: Tema.bianco;
+                    changed has-focus => { if self.has-focus { Stato.cursore = "casella"; } else if Stato.cursore == "casella" { Stato.cursore = ""; } }
                     cursor-position-changed(p) => {
                         Stato.scelto = "";
                         if p.y < -scorre.content-y { scorre.content-y = -p.y; }

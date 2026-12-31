@@ -1,4 +1,5 @@
 import { Tema } from "tema.slint";
+import { Stato } from "stato.slint";
 
 /// Il cartellino che compare fermandosi sopra (da THE QUANT).
 export component Detto {
@@ -89,6 +90,7 @@ export component Campo inherits Rectangle {
             input-type: root.segreto ? password : text;
             selection-background-color: #ffffff40;
             selection-foreground-color: Tema.bianco;
+            changed has-focus => { if self.has-focus { Stato.cursore = root.segnaposto; } else if Stato.cursore == root.segnaposto { Stato.cursore = ""; } }
             accepted => { root.inviato(); }
             edited => { root.cambiato(self.text); }
         }

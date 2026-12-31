@@ -13,11 +13,11 @@ const TESTA: &str = "settings.json";
 
 /// Gli interruttori, nell'ordine in cui si mostrano: (nome, di serie, solo dalla finestra, spiegazione).
 pub const INTERRUTTORI: [(&str, bool, bool, &str); 9] = [
-    ("avvisi", true, false, "gli avvisi di Windows per i messaggi nuovi"),
+    ("avvisi", true, false, concat!("gli avvisi di ", sistema!(), " per i messaggi nuovi")),
     ("suono", true, false, "il suono degli avvisi"),
     ("resta_acceso", false, false, "il motore resta acceso quando la finestra si chiude"),
     ("scarica_foto", true, false, "le foto delle chat aperte si scaricano da sole; spento, al clic"),
-    ("tieni_file", true, false, "foto, video, gif, vocali e audio restano sul PC; spento, si eliminano lasciando la chat"),
+    ("tieni_file", true, false, concat!("foto, video, gif, vocali e audio restano sul ", pc!(), "; spento, si eliminano lasciando la chat")),
     ("sticker", true, false, "gli sticker si vedono e si mandano; spento, la finestra usa meno memoria"),
     ("ai_telegram", true, true, "dal terminale si leggono le chat di Telegram"),
     ("ai_whatsapp", true, true, "dal terminale si leggono le chat di WhatsApp"),
@@ -44,11 +44,27 @@ impl Impostazioni {
     pub fn oggetto(&self) -> Object { INTERRUTTORI.iter().zip(self.interruttori).fold(Object::new().with("lingua", LINGUE[self.lingua]).with("testi", MISURE[self.testi]), |o, (i, v)| o.with(i.0, v)) }
 }
 
-/// `--data`, poi `THECHAT_DATA`, poi `data/` accanto ai lanciatori.
+/// Dove stanno i dati di serie. Accanto ai lanciatori su Windows; sul Mac nella Libreria: dentro un'app firmata non si
+/// scrive, e la Scrivania e Documenti possono finire su iCloud.
+fn di_serie() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    if let Some(casa) = std::env::home_dir() { return casa.join("Library/Application Support/THE CHAT") }
+    programma().join("data")
+}
+
+/// La cartella dei dati c'e', e sul Mac la legge solo l'utente. La prepara il motore, l'unico che scrive.
+pub fn prepara(c: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(c)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(c, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    Ok(())
+}
+
+/// `--data`, poi `THECHAT_DATA`, poi quella di serie.
 pub fn cartella(opzione: Option<&str>) -> PathBuf {
     let intera = |t: &str| { let p: PathBuf = Path::new(t).components().collect(); std::path::absolute(&p).unwrap_or(p) };
     if let Some(c) = opzione { return intera(c) }
-    match std::env::var_os("THECHAT_DATA") { Some(v) if !v.is_empty() => intera(&v.to_string_lossy()), _ => programma().join("data") }
+    match std::env::var_os("THECHAT_DATA") { Some(v) if !v.is_empty() => intera(&v.to_string_lossy()), _ => di_serie() }
 }
 
 /// La cartella del programma: quella sopra `target/`.

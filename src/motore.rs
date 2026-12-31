@@ -1,12 +1,13 @@
 //! IL MOTORE: il processo che tiene collegati Telegram e WhatsApp, e il registro dei comandi. Ascolta solo su 127.0.0.1.
 //!
 //!   POST /commands   un comando o uno script `run`     POST /inspect   un pezzo dello stato
-//!   GET  /status     il riassunto
+//!   GET  /status     il riassunto                      GET  /who       chi e', e la prova che lo e' davvero
 //!
-//! Le altre vie servono alla finestra: POST /accesso (le credenziali, che non sono comandi), POST /vista,
+//! Solo `/who` risponde a tutti; il resto vuole una chiave (`src/chiave.rs`). Quella del terminale apre le vie qui sopra; le altre
+//! sono della finestra, e vogliono la sua: POST /accesso (le credenziali, che non sono comandi), POST /vista,
 //! POST /letti, POST /scarica, POST /revisione, POST /attendi,
-//! POST /spegni. Chi chiama con `finestra: true` dice che c'e' la persona davanti:
-//! e' una regola di condotta, non una difesa da un altro programma dello stesso utente.
+//! POST /spegni. Anche `finestra: true`, che dice che c'e' la persona davanti, vuole la chiave della finestra: con l'altra valgono gli interruttori.
+//! Difendono dagli altri utenti del computer e da chi sa solo bussare alla porta, non da un programma che legge i file dell'utente.
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -17,6 +18,7 @@ use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::canale;
+use crate::chiave::{self, Quale};
 use crate::comandi::{self as C, CommandError, Context};
 use crate::dati;
 use crate::emoji;
@@ -30,14 +32,23 @@ use crate::vocale;
 use crate::trf;
 use crate::telegram::{servizio_di, Accesso, Messaggio, Modello, NOMI, TELEGRAM, WHATSAPP};
 
-const VIE: &str = "POST /commands, POST /inspect, GET /status";
+const VIE: &str = "GET /who, POST /commands, POST /inspect, GET /status";
+/// Solo con la chiave della finestra.
+const DELLA_FINESTRA: [&str; 10] = ["/accesso", "/vista", "/letti", "/ascoltato", "/emoji", "/scarica", "/file", "/revisione", "/attendi", "/spegni"];
 const MASSIMO: usize = 16 << 20;
+
+/// Cio' che conta delle intestazioni di una richiesta.
+#[derive(Default)]
+struct Testate { host: String, contenuto: String, finestra: String, terminale: String }
 
 /// Una richiesta che il motore non legge: stato HTTP e perche'.
 struct Rifiuto(u16, String);
 
 pub struct Motore {
     cartella: PathBuf,
+    /// Di questa accensione.
+    chiave_finestra: String,
+    chiave_terminale: String,
     /// Una richiesta alla volta.
     turno: Mutex<()>,
     modello: Arc<Mutex<Modello>>,
@@ -56,6 +67,8 @@ pub struct Motore {
     viva: Mutex<Option<Instant>>,
     /// I file gia' chiesti ai servizi per disegnare la finestra.
     chiesti: Mutex<HashSet<i64>>,
+    /// Sul Mac: gli avvisi che la finestra deve ancora mostrare. Su Windows li mostra il motore, e resta vuota.
+    avvisi: Mutex<Vec<Object>>,
     /// Le chat di cui si stanno chiedendo i messaggi fissati.
     fissati_in_corso: Mutex<HashSet<(i64, i64)>>,
 }
@@ -69,30 +82,42 @@ fn errore(x: &CommandError) -> Object {
     Object::new().with("ok", false).with("error", &x.message).with("line", x.line).with("param", x.param.clone())
 }
 
-/// TDLib, o quella finta delle prove (`THECHAT_TDJSON`).
+/// TDLib, o quella finta delle prove (`THECHAT_TDJSON`). Nell'app del Mac sta in `Contents/Frameworks`.
 fn libreria() -> PathBuf {
-    std::env::var_os("THECHAT_TDJSON").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| dati::programma().join("tdlib").join("tdjson.dll"))
+    const NOME: &str = if cfg!(windows) { "tdjson.dll" } else { "libtdjson.dylib" };
+    std::env::var_os("THECHAT_TDJSON").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
+        let nell_app = dati::programma().join("../Frameworks").join(NOME);
+        if cfg!(target_os = "macos") && nell_app.exists() { nell_app } else { dati::programma().join("tdlib").join(NOME) }
+    })
 }
 
 /// Il ponte di WhatsApp, o quello finto delle prove (`THECHAT_WHATSAPP`).
 fn ponte() -> PathBuf {
+    const NOME: &str = if cfg!(windows) { "thechat-whatsapp.exe" } else { "thechat-whatsapp" };
     std::env::var_os("THECHAT_WHATSAPP").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        let accanto = std::env::current_exe().unwrap_or_default().with_file_name("thechat-whatsapp.exe");
-        if accanto.exists() { accanto } else { dati::programma().join("whatsapp").join("thechat-whatsapp.exe") }
+        let accanto = std::env::current_exe().unwrap_or_default().with_file_name(NOME);
+        if accanto.exists() { accanto } else { dati::programma().join("whatsapp").join(NOME) }
     })
 }
 
-fn chiave_nuova() -> Result<String, String> {
-    use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
-    let mut b = [0u8; 32];
-    // SAFETY: il vettore vale per tutta la chiamata.
-    unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(|e| e.message())?;
-    Ok(C::in_base64(&b))
+/// La chiave di un archivio.
+fn chiave_nuova() -> Result<String, String> { chiave::byte_a_caso::<32>().map(|b| C::in_base64(&b)) }
+
+/// Come si presenta questo computer nell'elenco dei dispositivi di Telegram: modello e sistema.
+fn questo_computer() -> (&'static str, String) {
+    #[cfg(target_os = "macos")]
+    {
+        let p = std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").unwrap_or_default();
+        let v = p.split_once("<key>ProductVersion</key>").and_then(|(_, r)| r.split_once("<string>")?.1.split_once("</string>")).map_or("", |x| x.0.trim());
+        ("Mac", format!("macOS {v}").trim_end().to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    ("PC", "Windows 11".into())
 }
 
 impl Motore {
-    pub fn nuovo(cartella: PathBuf) -> Arc<Motore> {
-        Arc::new(Motore { cartella, turno: Mutex::new(()), modello: Arc::default(), td: Default::default(), vuole_qr: AtomicBool::new(false), campana: Arc::default(), da_aprire: Mutex::new(None), viva: Mutex::new(None), in_corso: Mutex::default(), guardata: Mutex::default(), chiesti: Mutex::default(), fissati_in_corso: Mutex::default() })
+    fn nuovo(cartella: PathBuf, chiave_finestra: String, chiave_terminale: String) -> Arc<Motore> {
+        Arc::new(Motore { cartella, chiave_finestra, chiave_terminale, turno: Mutex::new(()), modello: Arc::default(), td: Default::default(), vuole_qr: AtomicBool::new(false), campana: Arc::default(), da_aprire: Mutex::new(None), viva: Mutex::new(None), in_corso: Mutex::default(), guardata: Mutex::default(), chiesti: Mutex::default(), avvisi: Mutex::default(), fissati_in_corso: Mutex::default() })
     }
 
     /// Il lucchetto del modello si prende e si lascia: chi sta per mettersi ad aspettare non deve perdere il suono.
@@ -250,7 +275,7 @@ impl Motore {
         }
     }
 
-    /// L'avviso di Windows, se e' acceso e la persona non ha gia' davanti quella chat. Il clic apre la finestra li'.
+    /// L'avviso, se e' acceso e la persona non ha gia' davanti quella chat. Il clic apre la finestra li'.
     fn avvisa(self: &Arc<Self>, m: Messaggio) {
         let (i, _) = dati::leggi_impostazioni(&self.cartella);
         let (chat, attiva) = *prendi(&self.guardata);
@@ -260,15 +285,24 @@ impl Motore {
         let _ = forum && self.argomenti(m.chat).is_ok();   // la prima volta li chiede: serve il nome
         let titolo = match prendi(&self.modello).argomento_di(m.chat, m.argomento) { Some(a) => format!("{titolo} · {}", a.nome), None => titolo };
         let testo = if m.autore.is_empty() || m.autore == titolo { m.in_breve() } else { format!("{}: {}", m.autore, m.in_breve()) };
-        let io = self.clone();
-        crate::avviso::mostra(&titolo, &testo, i.vale("suono"), move || {
-            *prendi(&io.da_aprire) = Some((m.chat, if forum { m.argomento } else { 0 }));
-            io.suona();
-            let qui = std::env::current_exe().unwrap_or_default();
-            // nel pacchetto si chiama «THE CHAT.exe», appena compilata «the-chat.exe»
-            let finestra = Some(qui.with_file_name("THE CHAT.exe")).filter(|p| p.exists()).unwrap_or_else(|| qui.with_file_name("the-chat.exe"));
-            let _ = std::process::Command::new(finestra).spawn();   // se e' gia' aperta viene solo davanti
-        });
+        #[cfg(windows)]
+        {
+            let io = self.clone();
+            crate::avviso::mostra(&titolo, &testo, i.vale("suono"), move || {
+                *prendi(&io.da_aprire) = Some((m.chat, if forum { m.argomento } else { 0 }));
+                io.suona();
+                let qui = std::env::current_exe().unwrap_or_default();
+                // nel pacchetto si chiama «THE CHAT.exe», appena compilata «the-chat.exe»
+                let finestra = Some(qui.with_file_name("THE CHAT.exe")).filter(|p| p.exists()).unwrap_or_else(|| qui.with_file_name("the-chat.exe"));
+                let _ = std::process::Command::new(finestra).spawn();   // se e' gia' aperta viene solo davanti
+            });
+        }
+        // lo mostra la finestra; se non c'e' piu', un avviso vecchio non deve comparire la prossima volta che si apre
+        #[cfg(not(windows))]
+        if !crate::avviso::nel_file(&titolo, &testo, i.vale("suono")) && prendi(&self.viva).is_some_and(|f| f > Instant::now()) {
+            prendi(&self.avvisi).push(Object::new().with("titolo", titolo).with("testo", testo).with("suono", i.vale("suono")).with("chat", m.chat).with("argomento", if forum { m.argomento } else { 0 }));
+            self.suona();
+        }
     }
 
     /// Dei gruppi divisi che dicono di avere non letti si vuole il conto vero, che sta negli argomenti. Non aspetta.
@@ -355,10 +389,11 @@ impl Motore {
 
     fn parametri(&self, td: &Td, s: &Object) -> Result<(), String> {
         let c = self.cartella.join("telegram");
+        let (modello, sistema) = questo_computer();
         let preso = |k: &str| s.get(k).cloned().unwrap_or(Value::Null);
         let r = chiedi("setTdlibParameters").with("use_test_dc", false).with("database_directory", c.display().to_string()).with("files_directory", c.join("file").display().to_string())
             .with("database_encryption_key", preso("chiave")).with("use_file_database", true).with("use_chat_info_database", true).with("use_message_database", true).with("use_secret_chats", false)
-            .with("api_id", preso("api_id")).with("api_hash", preso("api_hash")).with("system_language_code", if lingua::italiano() { "it" } else { "en" }).with("device_model", "PC").with("system_version", "Windows 11").with("application_version", A::VERSION);
+            .with("api_id", preso("api_id")).with("api_hash", preso("api_hash")).with("system_language_code", if lingua::italiano() { "it" } else { "en" }).with("device_model", modello).with("system_version", sistema).with("application_version", A::VERSION);
         td.domanda(r, Duration::from_secs(20)).map(|_| ()).map_err(|e| e.testo)
     }
 
@@ -426,7 +461,8 @@ impl Motore {
                 { let mut m = prendi(&self.modello); m.cercate.extend(&ctx.modello.cercate); let nuovi: Vec<i64> = ctx.modello.richiesti.difference(&prima_richiesti).copied().collect(); m.richiesti.extend(nuovi); }
                 if x.0.iter().any(|r| r.0 == "file.svuota") { prendi(&self.chiesti).clear() }
                 if prima.vale("tieni_file") && !ctx.impostazioni.vale("tieni_file") { self.pulisci(prendi(&self.guardata).0.0) }
-                if lingua::scegli(ctx.impostazioni.lingua) { self.altra_lingua() }
+                // si confronta con le impostazioni di prima: una `/vista` arrivata in mezzo puo' aver gia' cambiato la lingua
+                if prima.lingua != ctx.impostazioni.lingua { lingua::scegli(ctx.impostazioni.lingua); self.altra_lingua() }
                 prendi(&self.modello).revisione += 1;
                 self.campana.notify_all();
             }
@@ -592,11 +628,13 @@ impl Motore {
             std::thread::sleep(dopo / 3);
             crate::memoria::rendi();
             let sola = prendi(&self.viva).is_some_and(|v| v + dopo < Instant::now());
-            if sola && !dati::leggi_impostazioni(&self.cartella).0.vale("resta_acceso") { self.spegni(); std::process::exit(0) }
+            // sul Mac «resta collegato» tiene viva la finestra, nascosta: senza di lei nessuno mostrerebbe gli avvisi, ne' si vedrebbe che e' acceso
+            if sola && !(cfg!(windows) && dati::leggi_impostazioni(&self.cartella).0.vale("resta_acceso")) { self.spegni(); std::process::exit(0) }
         }
     }
 
-    /// Risponde appena la revisione non e' piu' quella che la finestra conosce, o c'e' una chat da aprire; se no dopo 25 secondi.
+    /// Risponde appena la revisione non e' piu' quella che la finestra conosce, o c'e' una chat da aprire o un avviso da
+    /// mostrare; se no dopo 25 secondi.
     fn attendi(&self, corpo: &Object) -> Object {
         const ATTESA: Duration = Duration::from_secs(25);
         let nota = corpo.get("revisione").and_then(Value::as_integer).unwrap_or(-1);
@@ -604,13 +642,14 @@ impl Motore {
         self.online();
         let fino = Instant::now() + ATTESA;
         let mut m = prendi(&self.modello);
-        while m.revisione as i64 == nota && prendi(&self.da_aprire).is_none() {
+        while m.revisione as i64 == nota && prendi(&self.da_aprire).is_none() && prendi(&self.avvisi).is_empty() {
             let manca = fino.saturating_duration_since(Instant::now());
             if manca.is_zero() { break }
             m = self.campana.wait_timeout(m, manca).unwrap_or_else(|e| e.into_inner()).0;
         }
         drop(m);
-        self.novita_per_la_finestra()
+        let novita = self.novita_per_la_finestra();
+        if cfg!(windows) { novita } else { novita.with("avvisi", std::mem::take(&mut *prendi(&self.avvisi))) }
     }
 
     fn novita_per_la_finestra(&self) -> Object {
@@ -689,13 +728,28 @@ impl Motore {
 
     // ---- HTTP -----------------------------------------------------------------------------
 
-    fn risposta(self: &Arc<Self>, metodo: &str, via: &str, host: &str, contenuto: &str, corpo: &[u8]) -> Result<Object, Rifiuto> {
+    /// Chi risponde a questa porta, a chiunque lo chieda. Le prove le sa fare solo chi ha le chiavi, e non le svelano.
+    fn chi(&self, ciao: &str) -> Object {
+        let o = Object::new().with("program", "thechat").with("version", A::VERSION).with("data", self.cartella.display().to_string());
+        if ciao.is_empty() || ciao.len() > 100 { return o }
+        o.with(Quale::Terminale.prova(), chiave::prova(&self.chiave_terminale, ciao)).with(Quale::Finestra.prova(), chiave::prova(&self.chiave_finestra, ciao))
+    }
+
+    fn risposta(self: &Arc<Self>, metodo: &str, via: &str, t: &Testate, corpo: &[u8]) -> Result<Object, Rifiuto> {
         // una pagina aperta in un browser non deve poter comandare il motore
-        if !["127.0.0.1", "localhost"].contains(&host.rsplit_once(':').map_or(host, |x| x.0)) { return Err(Rifiuto(403, "only requests to 127.0.0.1 or localhost are answered".into())) }
-        if metodo == "GET" && via == "/status" { return Ok(self.stato()) }
-        if metodo != "POST" || !["/commands", "/inspect", "/accesso", "/vista", "/letti", "/ascoltato", "/emoji", "/scarica", "/file", "/revisione", "/attendi", "/spegni"].contains(&via) { return Err(Rifiuto(404, format!("no {metodo} {via} here; there is: {VIE}"))) }
-        if !contenuto.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json") { return Err(Rifiuto(415, "a POST needs Content-Type: application/json".into())) }
+        if !["127.0.0.1", "localhost"].contains(&t.host.rsplit_once(':').map_or(t.host.as_str(), |x| x.0)) { return Err(Rifiuto(403, "only requests to 127.0.0.1 or localhost are answered".into())) }
+        let (nuda, domanda) = via.split_once('?').unwrap_or((via, ""));
+        if metodo == "GET" && nuda == "/who" { return Ok(self.chi(domanda.strip_prefix("hello=").unwrap_or(""))) }
+        let (riservata, stato) = (DELLA_FINESTRA.contains(&via), metodo == "GET" && via == "/status");
+        if !stato && (metodo != "POST" || !(riservata || ["/commands", "/inspect"].contains(&via))) { return Err(Rifiuto(404, format!("no {metodo} {via} here; there is: {VIE}"))) }
+        let finestra = chiave::uguale(&t.finestra, &self.chiave_finestra);
+        let estraneo = || Rifiuto(403, "this is for the window only: its key is missing or is not the one of this engine".into());
+        if riservata && !finestra { return Err(estraneo()) }
+        if !finestra && !chiave::uguale(&t.terminale, &self.chiave_terminale) { return Err(Rifiuto(403, "only the programs of this user are answered: the key is missing or is not the one of this engine".into())) }
+        if stato { return Ok(self.stato()) }
+        if !t.contenuto.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json") { return Err(Rifiuto(415, "a POST needs Content-Type: application/json".into())) }
         let Some(Ok(Value::Object(o))) = dati::in_testo(corpo.to_vec()).map(|t| json::parse(&t)) else { return Err(Rifiuto(400, "the body is not a JSON object".into())) };
+        if vero(&o, "finestra") && !finestra { return Err(estraneo()) }
         Ok(match via {
             "/commands" => self.comandi(&o)?,
             "/inspect" => self.inspect(&o),
@@ -719,17 +773,19 @@ impl Motore {
         l.read_line(&mut riga)?;
         let mut p = riga.split_whitespace();
         let (metodo, via) = (p.next().unwrap_or("").to_string(), p.next().unwrap_or("").to_string());
-        let (mut host, mut contenuto, mut lungo) = (String::new(), String::new(), 0usize);
+        let (mut t, mut lungo) = (Testate::default(), 0usize);
         loop {
             let mut r = String::new();
             if l.read_line(&mut r)? == 0 || r.trim().is_empty() { break }
             if let Some((k, v)) = r.split_once(':') {
-                match k.to_ascii_lowercase().as_str() { "host" => host = v.trim().into(), "content-type" => contenuto = v.trim().into(), "content-length" => lungo = v.trim().parse().unwrap_or(0), _ => {} }
+                let (e, v) = (|n: &str| k.eq_ignore_ascii_case(n), v.trim());
+                if e("host") { t.host = v.into() } else if e("content-type") { t.contenuto = v.into() } else if e("content-length") { lungo = v.parse().unwrap_or(0) }
+                else if e(Quale::Finestra.testata()) { t.finestra = v.into() } else if e(Quale::Terminale.testata()) { t.terminale = v.into() }
             }
         }
         let mut corpo = Vec::new();
         if lungo <= MASSIMO { l.set_limit(lungo as u64); l.read_to_end(&mut corpo)?; }
-        let esito = catch_unwind(AssertUnwindSafe(|| if lungo > MASSIMO { Err(Rifiuto(413, "the body is too large".into())) } else { self.risposta(&metodo, &via, &host, &contenuto, &corpo) }));
+        let esito = catch_unwind(AssertUnwindSafe(|| if lungo > MASSIMO { Err(Rifiuto(413, "the body is too large".into())) } else { self.risposta(&metodo, &via, &t, &corpo) }));
         let (stato, o) = match esito {
             Ok(Ok(o)) => (200, o),
             Ok(Err(Rifiuto(s, x))) => (s, errore(&CommandError::new(format!("thechat engine: {x}")))),
@@ -767,13 +823,23 @@ fn andato(c: &TcpStream) -> bool {
 
 /// `thechat-engine`: in primo piano, finche' non lo si ferma. Una riga quando e' pronto, e nient'altro.
 pub fn main(argomenti: &[String]) -> i32 {
+    // l'OpenSSL dentro TDLib cercherebbe la sua configurazione nella cartella di Homebrew, che non e' nostra
+    // SAFETY: e' la prima riga del programma, gli altri fili non ci sono ancora.
+    #[cfg(target_os = "macos")]
+    unsafe { std::env::set_var("OPENSSL_CONF", "/dev/null"); std::env::set_var("OPENSSL_MODULES", "/dev/null") }
     if !argomenti.is_empty() { eprintln!("thechat-engine: it takes no arguments; the port is in THECHAT_PORT, the data folder in THECHAT_DATA"); return 1 }
     let porta = match canale::porta() { Ok(p) => p, Err(v) => { eprintln!("thechat-engine: THECHAT_PORT: given {}, accepted: a port from 1 to 65535", C::jv(&v.into())); return 1 } };
     let Ok(ascolta) = TcpListener::bind(("127.0.0.1", porta)) else { eprintln!("thechat-engine: port {porta} is taken: an engine is already on, or choose another port with THECHAT_PORT"); return 1 };
     let cartella = dati::cartella(None);
+    if let Err(e) = dati::prepara(&cartella) { eprintln!("thechat-engine: {}: {e}", cartella.display()) }
     dati::ferma_lingua(&cartella);
     lingua::scegli(dati::leggi_impostazioni(&cartella).0.lingua);
-    let m = Motore::nuovo(cartella);
+    // la porta e' gia' nostra: un secondo motore, che non parte, non cambia le chiavi del primo
+    let (finestra, terminale) = match (chiave::nuova(), chiave::nuova()) { (Ok(f), Ok(t)) => (f, t), (Err(e), _) | (_, Err(e)) => { eprintln!("thechat-engine: no random numbers: {e}"); return 1 } };
+    for (q, k) in Quale::TUTTE.into_iter().zip([&finestra, &terminale]) {
+        if let Err(e) = chiave::scrivi(&cartella, q, k) { eprintln!("thechat-engine: {}: a key was not written, the window or the terminal will not be recognized: {e}", cartella.display()) }
+    }
+    let m = Motore::nuovo(cartella, finestra, terminale);
     for e in [m.accendi_telegram(), m.accendi_whatsapp()].into_iter().filter_map(Result::err) { eprintln!("thechat-engine: {e}") }
     println!("thechat engine on 127.0.0.1:{porta}");
     let _ = std::io::stdout().flush();

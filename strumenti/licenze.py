@@ -1,0 +1,43 @@
+"""I testi delle licenze di tutto cio' che finisce negli eseguibili di questo sistema.
+   python strumenti/licenze.py        li scrive su stdout; li usano strumenti/pacco.py e macos/costruisci.sh"""
+import json, os, pathlib, re, subprocess, sys
+
+R = pathlib.Path(__file__).resolve().parent.parent
+MAC = sys.platform == "darwin"
+PER = "aarch64-apple-darwin" if MAC else "x86_64-pc-windows-msvc"
+PONTE = "thechat-whatsapp" if MAC else "thechat-whatsapp.exe"
+os.environ["PATH"] += os.pathsep + ("/opt/homebrew/bin" if MAC else r"C:\Program Files\Go\bin")
+
+
+def esce(*c, dove=R): return subprocess.run(c, cwd=dove, check=True, capture_output=True, text=True, encoding="utf-8").stdout
+
+
+def licenze():
+    """I testi delle licenze di tutto cio' che finisce negli eseguibili."""
+    v = []
+    m = {(p["name"], p["version"]): p for p in json.loads(esce("cargo", "metadata", "--format-version", "1", "--filter-platform", PER))["packages"]}
+    albero = {tuple(x.split()[:2]) for x in esce("cargo", "tree", "-e", "normal", "--prefix", "none", "--target", PER).splitlines() if x.strip()}
+    for n, ver in sorted(albero):
+        p = m[n, ver[1:]]
+        if n != "the-chat": v.append((f"{n} {ver[1:]}", p["license"] or "", p["repository"] or "", pathlib.Path(p["manifest_path"]).parent))
+    for x in sorted(set(esce("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}", ".", dove=R / "whatsapp").split("\n"))):
+        if x and not x.startswith("thechat/"): n, ver, d = x.split("|"); v.append((f"{n} {ver}", "", "https://" + n, pathlib.Path(d)))
+    v += [("TDLib", "BSL-1.0", "https://github.com/tdlib/td", R / "tdlib"), ("Inter", "OFL-1.1", "https://github.com/rsms/inter", R / "ui/caratteri"), ("ThorVG 1.1.2 (draws the stickers)", "MIT", "https://github.com/thorvg/thorvg", R / "strumenti/thorvg"), ("RapidJSON (inside ThorVG)", "MIT", "https://github.com/Tencent/rapidjson", R / "strumenti/thorvg/src/loaders/lottie/rapidjson"), ("Emoji names (Unicode CLDR)", "Unicode-3.0", "https://github.com/unicode-org/cldr-json", R / "strumenti/unicode"),
+          (f"OpenSSL (inside {'libtdjson.dylib' if MAC else 'tdjson.dll'})", "Apache-2.0", "https://github.com/openssl/openssl", None)]
+    v.append(("Skia", "BSD-3-Clause", "https://skia.org", None))
+    if not MAC:
+        v += [("zlib (inside tdjson.dll)", "Zlib", "https://zlib.net", None), ("Visual C++ runtime (msvcp140.dll, vcruntime140*.dll)", "Microsoft, redistributable", "https://visualstudio.microsoft.com", None)]
+    testi, righe = {}, []
+    for nome, sigla, dove, d in v:
+        righe.append(f"{nome}  {sigla}  {dove}")
+        for f in sorted(d.iterdir()) if d else []:
+            if f.is_file() and re.match(r"(?i)(.*-)?(licen[sc]e|copying|copyright|notice|unlicense|ofl)", f.name) and f.stat().st_size < 200_000:
+                testi.setdefault(f.read_text(encoding="utf-8", errors="replace").strip(), []).append(nome)
+    t = ["THE CHAT is licensed under PolyForm Noncommercial 1.0.0 with additional terms (see LICENSE); the whatsapp folder is under MIT. It also contains the works of others listed here, each under its own license.",
+         "", PONTE + " contains go.mau.fi/libsignal, which is GPL-3.0: that executable, as a whole, is distributed",
+         "under the GPL-3.0. Its complete source is at https://github.com/Z0CC0/THE-CHAT, folder whatsapp, with the versions in go.mod.", "", *righe]
+    for x, chi in testi.items(): t += ["", "=" * 100, ", ".join(sorted(set(chi))), "=" * 100, x]
+    return "\n".join(t) + "\n"
+
+
+if __name__ == "__main__": sys.stdout.reconfigure(encoding="utf-8"); sys.stdout.write(licenze())

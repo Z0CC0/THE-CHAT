@@ -255,6 +255,7 @@ export component Laterale inherits Rectangle {
                         vertical-alignment: center;
                         selection-background-color: #ffffff40;
                         selection-foreground-color: Tema.bianco;
+                        changed has-focus => { if self.has-focus { Stato.cursore = "cerca"; } else if Stato.cursore == "cerca" { Stato.cursore = ""; } }
                         edited => { Stato.cerca(self.text); }
                         accepted => { Stato.cerca-via(); }
                         key-pressed(t) => {

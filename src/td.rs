@@ -1,19 +1,14 @@
-//! I COLLEGAMENTI: TDLib, la libreria ufficiale di Telegram (`tdlib/tdjson.dll`), e il ponte di WhatsApp, un processo
+//! I COLLEGAMENTI: TDLib, la libreria ufficiale di Telegram (`tdlib/tdjson.dll`; sul Mac `libtdjson.dylib`), e il ponte di WhatsApp, un processo
 //! a parte (`whatsapp/`) che parla lo stesso dialetto a righe. Richieste e risposte in JSON.
 //! Un filo solo riceve; chi chiede aspetta la sua risposta, riconosciuta da `@extra`.
 use std::collections::HashMap;
 use std::ffi::{c_char, c_double, c_int, CStr, CString};
-use std::os::windows::ffi::OsStrExt;
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicI32, AtomicI64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
-
-use windows::core::{s, PCSTR, PCWSTR};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
 
 use crate::json::{self, Object, Value};
 use crate::lingua::{tr, traduci};
@@ -57,23 +52,52 @@ fn in_c(o: Object) -> Result<CString, Errore> {
     CString::new(json::compact(&o.into())).map_err(|_| Errore { codice: 0, testo: tr("carattere non valido nella richiesta").into() })
 }
 
+type Funzioni = (Crea, Manda, Ricevi, Esegui);
+
+#[cfg(windows)]
+fn apri_libreria(dll: &Path) -> Result<Funzioni, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{s, PCSTR, PCWSTR};
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
+    let largo: Vec<u16> = dll.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: percorso assoluto terminato da zero; le firme sono quelle di `td_json_client.h`; la libreria non si scarica mai.
+    unsafe {
+        let m = LoadLibraryExW(PCWSTR(largo.as_ptr()), None, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)
+            .map_err(|e| trf!("TDLib non si apre ({}): {}", dll.display(), e.message()))?;
+        let trova = |nome: PCSTR| GetProcAddress(m, nome).ok_or_else(|| tr("TDLib: manca una funzione").to_string());
+        Ok((
+            std::mem::transmute::<_, Crea>(trova(s!("td_create_client_id"))?),
+            std::mem::transmute::<_, Manda>(trova(s!("td_send"))?),
+            std::mem::transmute::<_, Ricevi>(trova(s!("td_receive"))?),
+            std::mem::transmute::<_, Esegui>(trova(s!("td_execute"))?),
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apri_libreria(dylib: &Path) -> Result<Funzioni, String> {
+    // un nome senza cartella farebbe cercare la libreria in giro per il sistema
+    let intero = std::path::absolute(dylib).map_err(|e| e.to_string())?;
+    // SAFETY: le firme sono quelle di `td_json_client.h`; la libreria non si scarica mai (`forget`).
+    unsafe {
+        let m = libloading::Library::new(&intero).map_err(|e| trf!("TDLib non si apre ({}): {}", intero.display(), e))?;
+        let manca = |_| tr("TDLib: manca una funzione").to_string();
+        let f = (
+            *m.get::<Crea>(b"td_create_client_id\0").map_err(manca)?,
+            *m.get::<Manda>(b"td_send\0").map_err(manca)?,
+            *m.get::<Ricevi>(b"td_receive\0").map_err(manca)?,
+            *m.get::<Esegui>(b"td_execute\0").map_err(manca)?,
+        );
+        std::mem::forget(m);
+        Ok(f)
+    }
+}
+
 impl Td {
     /// Carica la libreria e fa partire il filo che riceve: `novita` ha ogni aggiornamento, nell'ordine di TDLib.
     /// Da chiamare una volta sola nel processo: `td_receive` non ammette due fili.
     pub fn accendi(dll: &Path, novita: impl Fn(Object) + Send + 'static) -> Result<Td, String> {
-        let largo: Vec<u16> = dll.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: percorso assoluto terminato da zero; le firme sono quelle di `td_json_client.h`; la libreria non si scarica mai.
-        let (crea, manda, ricevi, esegui) = unsafe {
-            let m = LoadLibraryExW(PCWSTR(largo.as_ptr()), None, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)
-                .map_err(|e| trf!("TDLib non si apre ({}): {}", dll.display(), e.message()))?;
-            let trova = |nome: PCSTR| GetProcAddress(m, nome).ok_or_else(|| tr("TDLib: manca una funzione").to_string());
-            (
-                std::mem::transmute::<_, Crea>(trova(s!("td_create_client_id"))?),
-                std::mem::transmute::<_, Manda>(trova(s!("td_send"))?),
-                std::mem::transmute::<_, Ricevi>(trova(s!("td_receive"))?),
-                std::mem::transmute::<_, Esegui>(trova(s!("td_execute"))?),
-            )
-        };
+        let (crea, manda, ricevi, esegui) = apri_libreria(dll)?;
         // il registro di TDLib scriverebbe richieste e numeri di telefono: spento prima di tutto
         for r in [chiedi("setLogStream").with("log_stream", chiedi("logStreamEmpty")), chiedi("setLogVerbosityLevel").with("new_verbosity_level", 0i64)] {
             let r = in_c(r).map_err(|e| e.testo)?;
@@ -98,8 +122,15 @@ impl Td {
 
     /// Avvia il ponte di WhatsApp. Alla fine del processo arriva una novita' sola: `ponteFinito`.
     pub fn accendi_ponte(programma: &Path, novita: impl Fn(Object) + Send + 'static) -> Result<Td, String> {
-        const SENZA_FINESTRA: u32 = 0x0800_0000;
-        let mut figlio = Command::new(programma).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(SENZA_FINESTRA).spawn()
+        let mut comando = Command::new(programma);
+        comando.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const SENZA_FINESTRA: u32 = 0x0800_0000;
+            comando.creation_flags(SENZA_FINESTRA);
+        }
+        let mut figlio = comando.spawn()
             .map_err(|e| trf!("il collegamento a WhatsApp non parte ({}): {}", programma.display(), e))?;
         let (ingresso, uscita) = (figlio.stdin.take(), figlio.stdout.take().ok_or(tr("senza uscita"))?);
         let attese: Attese = Arc::default();

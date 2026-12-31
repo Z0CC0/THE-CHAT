@@ -1,4 +1,4 @@
-// THE CHAT — la finestra nativa di Windows, con la cornice di THE QUANT.
+// THE CHAT — la finestra, su Windows e sul Mac, con la cornice di THE QUANT.
 import { Tema } from "tema.slint";
 import { Stato, VoceChat, Messaggio, VoceSticker } from "stato.slint";
 import { Laterale } from "laterale.slint";
@@ -28,7 +28,9 @@ export component Principale inherits Window {
     title: "THE CHAT";
     icon: @image-url("immagini/icona.png");
     background: Tema.nero;
-    no-frame: true;
+    // una prova sul Mac sta fuori dallo schermo: con la cornice macOS la riporta dentro
+    in property <bool> in-prova;
+    no-frame: Platform.os != OperatingSystemType.macos || root.in-prova;
     resize-border-width: 5px;
     min-width: 900px;
     min-height: 600px;
@@ -66,7 +68,8 @@ export component Principale inherits Window {
         Rectangle {
             height: 32px;
             WindowMoveArea { }
-            HorizontalLayout {
+            // sul Mac i tre pallini li mette macOS
+            if Platform.os != OperatingSystemType.macos: HorizontalLayout {
                 alignment: end;
                 TastoFinestra { segno: @image-url("immagini/tasto-riduci.png"); premuto => { root.minimized = true; } }
                 TastoFinestra { segno: root.maximized ? @image-url("immagini/tasto-ripristina.png") : @image-url("immagini/tasto-allarga.png"); premuto => { root.maximized = !root.maximized; } }

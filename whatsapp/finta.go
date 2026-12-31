@@ -96,6 +96,7 @@ func (r *reteFinta) GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChanne
 		if e := d.Save(sfondo); e != nil {
 			r.nota("errore", e.Error())
 		}
+		time.Sleep(200 * time.Millisecond) // quello vero si ricollega: «riuscito» si legge sempre prima di «collegato»
 		r.p.novita(&events.Connected{})
 		r.racconta()
 	}()
@@ -169,6 +170,9 @@ func (r *reteFinta) racconta() {
 	s.LIDs.PutLIDMapping(sfondo, lid("770000000022"), pn("390000000022"))
 	s.Contacts.PutContactName(sfondo, pn("390000000022"), "Olga", "Olga Rubrica")
 	s.Contacts.PutContactName(sfondo, lid("770000000022"), "Olga", "Olga Rubrica")
+	// salvato solo con l'indirizzo nascosto: il numero sta nell'altra tabella
+	s.LIDs.PutLIDMapping(sfondo, lid("770000000007"), pn("390000000007"))
+	s.Contacts.PutContactName(sfondo, lid("770000000007"), "Piero", "Piero Nascosto")
 	doc, _ := r.Upload(sfondo, bytes.Repeat([]byte("orario;treno\n"), 9000), whatsmeow.MediaDocument)
 	vecchia := r.fotoMsg("la torta")
 	r.m.Lock()

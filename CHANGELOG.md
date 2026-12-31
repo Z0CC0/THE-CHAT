@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.1.4 — Unreleased
+## 0.1.4 — 2026-12-31 (Windows and Mac)
+
+The Mac catches up: same version, same window, same features as Windows.
 
 ### Added
 - The app is now in English. Italian is complete and can be chosen in the settings; anyone already using the app keeps Italian.
@@ -8,14 +10,23 @@
 - Polls on Telegram and WhatsApp: creating them, voting, changing or retracting the vote.
 - On Telegram, search has two separate buttons: your contacts, or the whole of Telegram.
 - Commands `messaggi.sondaggio` and `messaggi.vota`; `lingua` in `settings.cambia`.
+- On the Mac, everything Windows got in 0.1.3: stickers and their switch, text size, search for people you have no chat with yet,
+  "Join" for public Telegram groups and channels, old WhatsApp files that download again.
+- On the Mac, the menus follow the language of the app too.
 
 ### Changed
 - When Telegram refuses a vote or a reaction, the app says why in plain words.
 
 ### Fixed
-- Telegram contacts can also be found by number.
+- Telegram contacts can also be found by number, and so can WhatsApp contacts saved only with their hidden address.
 - A chat opened from the search or from a notification could fail to appear.
 - Reading further up, older messages no longer disappear when new ones arrive.
+
+### Security
+- The engine now answers only to the window and the terminal of your account, which have a key, new at every start. Before, another program
+  or another user of the same computer could read the chats, send messages and log out, even with the switches for the terminal off.
+- The window and the terminal check that the engine is the real one before sending it anything: a program that takes its port receives nothing.
+- With `THECHAT_DATA` or the default folder, `thechat` refuses an engine that works on another data folder, and says which.
 
 ## 0.1.3 — 2026-12-30 (Windows)
 

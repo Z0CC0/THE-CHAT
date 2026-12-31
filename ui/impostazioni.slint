@@ -85,27 +85,27 @@ export component Impostazioni inherits Flickable {
         Voce { nome: "sticker"; scritta: @tr("Sticker"); detto: @tr("Funzione pesante."); accesa: Stato.con-sticker; }
         Rectangle { height: 1px; background: Tema.filo-fioco; }
         Titolo { text: @tr("AVVISI"); }
-        Voce { nome: "avvisi"; scritta: @tr("Avvisi di Windows"); detto: @tr("Un avviso per ogni messaggio nuovo, tranne le chat silenziate e i canali."); accesa: Stato.avvisi; }
+        Voce { nome: "avvisi"; scritta: @tr("Avvisi di {}", Stato.sistema); detto: @tr("Un avviso per ogni messaggio nuovo, tranne le chat silenziate e i canali."); accesa: Stato.avvisi; }
         Voce { nome: "suono"; scritta: @tr("Suono"); detto: @tr("Gli avvisi suonano."); accesa: Stato.suono; }
         Voce { nome: "resta_acceso"; scritta: @tr("Resta collegato a finestra chiusa"); detto: @tr("Gli avvisi continuano ad arrivare. Spento, chiudendo la finestra si spegne tutto."); accesa: Stato.resta-acceso; }
         Rectangle { height: 1px; background: Tema.filo-fioco; }
-        Titolo { text: @tr("FILE SUL PC"); }
+        Titolo { text: @tr("FILE SUL {}", Stato.pc.to-uppercase()); }
         Voce { nome: "scarica_foto"; scritta: @tr("Scarica le foto da sole"); detto: @tr("Spento, vedi un'anteprima sfocata e la foto si scarica solo quando la premi. Video, GIF e documenti aspettano sempre il clic."); accesa: Stato.scarica-foto; }
-        Voce { nome: "tieni_file"; scritta: @tr("Tieni foto e video sul PC"); detto: @tr("Spento, foto, video, GIF, vocali e audio si eliminano dal PC quando lasci la chat: per riaverli si riscaricano. I documenti restano."); accesa: Stato.tieni-file; }
+        Voce { nome: "tieni_file"; scritta: @tr("Tieni foto e video sul {}", Stato.pc); detto: @tr("Spento, foto, video, GIF, vocali e audio si eliminano dal {} quando lasci la chat: per riaverli si riscaricano. I documenti restano.", Stato.pc); accesa: Stato.tieni-file; }
         if root.dentro: HorizontalLayout {
             spacing: 16px;
-            Text { horizontal-stretch: 1; text: root.sicuro-file ? @tr("Elimina dal PC foto, video e documenti scaricati, comprese le modifiche che hai fatto ai documenti. Su Telegram restano; WhatsApp li tiene per poco, poi serve il telefono acceso. Premi ancora per eliminare.") : Stato.spazio; color: Tema.testo-fioco; font-size: 13px * Tema.k; vertical-alignment: center; wrap: word-wrap; }
+            Text { horizontal-stretch: 1; text: root.sicuro-file ? @tr("Elimina dal {} foto, video e documenti scaricati, comprese le modifiche che hai fatto ai documenti. Su Telegram restano; WhatsApp li tiene per poco, poi serve il telefono acceso. Premi ancora per eliminare.", Stato.pc) : Stato.spazio; color: Tema.testo-fioco; font-size: 13px * Tema.k; vertical-alignment: center; wrap: word-wrap; }
             Tasto { scritta: root.sicuro-file ? @tr("ELIMINA DAVVERO") : @tr("ELIMINA TUTTI"); principale: root.sicuro-file; premuto => { if root.sicuro-file { root.sicuro-file = false; Stato.svuota(); } else { root.sicuro-file = true; } } }
         }
         Rectangle { height: 1px; background: Tema.filo-fioco; }
         Titolo { text: @tr("COSA PUÒ FARE L'AI DAL TERMINALE"); }
-        Voce { nome: "ai_telegram"; scritta: @tr("Leggere Telegram"); detto: @tr("Ciò che l'AI legge esce dal PC, comprese le parole degli altri. I termini di Telegram possono vietarlo: rischi l'accesso all'API."); accesa: Stato.ai-telegram; }
-        Voce { nome: "ai_whatsapp"; scritta: @tr("Leggere WhatsApp"); detto: @tr("Ciò che l'AI legge esce dal PC, comprese le parole degli altri."); accesa: Stato.ai-whatsapp; }
+        Voce { nome: "ai_telegram"; scritta: @tr("Leggere Telegram"); detto: @tr("Ciò che l'AI legge esce dal {}, comprese le parole degli altri. I termini di Telegram possono vietarlo: rischi l'accesso all'API.", Stato.pc); accesa: Stato.ai-telegram; }
+        Voce { nome: "ai_whatsapp"; scritta: @tr("Leggere WhatsApp"); detto: @tr("Ciò che l'AI legge esce dal {}, comprese le parole degli altri.", Stato.pc); accesa: Stato.ai-whatsapp; }
         Voce { nome: "ai_invia"; scritta: @tr("Inviare da sola"); detto: @tr("Spento, l'AI prepara solo bozze e INVIA lo premi tu. Acceso, può inviare, modificare, reagire ed eliminare."); accesa: Stato.ai-invia; }
         if root.dentro: Rectangle { height: 1px; background: Tema.filo-fioco; }
         if root.dentro: Titolo { text: "ACCOUNT"; }
-        if Stato.telegram-dentro: Uscita { quale: 1; nome: "TELEGRAM"; detto: @tr("Telegram è collegato su questo PC."); avverte: @tr("Per rientrare servirà di nuovo il codice. Premi ancora per uscire."); }
-        if Stato.whatsapp-dentro: Uscita { quale: 0; nome: "WHATSAPP"; detto: @tr("WhatsApp è collegato su questo PC. Il telefono va acceso almeno una volta ogni 14 giorni."); avverte: @tr("Le chat di WhatsApp spariscono da questo PC, non dal telefono; per rientrare servirà un altro codice QR. Premi ancora per uscire."); }
+        if Stato.telegram-dentro: Uscita { quale: 1; nome: "TELEGRAM"; detto: @tr("Telegram è collegato su questo {}.", Stato.pc); avverte: @tr("Per rientrare servirà di nuovo il codice. Premi ancora per uscire."); }
+        if Stato.whatsapp-dentro: Uscita { quale: 0; nome: "WHATSAPP"; detto: @tr("WhatsApp è collegato su questo {}. Il telefono va acceso almeno una volta ogni 14 giorni.", Stato.pc); avverte: @tr("Le chat di WhatsApp spariscono da questo {}, non dal telefono; per rientrare servirà un altro codice QR. Premi ancora per uscire.", Stato.pc); }
         Text { text: @tr("App non ufficiale. Telegram passa dalla sua API, con TDLib; WhatsApp da whatsmeow, che WhatsApp non autorizza."); color: Tema.testo-spento; font-size: 12px * Tema.k; }
     }
 }

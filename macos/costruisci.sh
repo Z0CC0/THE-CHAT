@@ -1,0 +1,107 @@
+#!/bin/zsh
+# COSTRUISCE THE CHAT PER IL MAC: finestra (Slint), motore e terminale (Rust), il ponte di WhatsApp (Go), e li compone in
+# target/mac/THE CHAT.app, firmata.   macos/costruisci.sh            tutto
+#                                      macos/costruisci.sh nativa     con la finestra in SwiftUI (`macos/Sources`) al posto di Slint
+#                                      macos/costruisci.sh finta      anche i servizi finti delle prove
+#                                      macos/costruisci.sh installa   e poi la mette in Applicazioni
+#                                      macos/costruisci.sh pacco      e poi fa target/mac/THE-CHAT-<versione>-mac.zip, quello della release
+#                                      macos/costruisci.sh adhoc      firma senza certificato, per collaudare
+# Serve Xcode (non bastano i Command Line Tools), `brew install rust go python@3.13`, e tdlib/ fatta da strumenti/tdlib-mac.sh.
+set -euo pipefail
+cd "${0:A:h:h}"
+R="$PWD"
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" MACOSX_DEPLOYMENT_TARGET=15.0 CGO_ENABLED=0
+export PATH="$PATH:/opt/homebrew/bin:/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin"
+FIRMA="THE CHAT firma locale"
+V="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+[ -f tdlib/libtdjson.dylib ] || { echo "manca tdlib/libtdjson.dylib: sh strumenti/tdlib-mac.sh <cartella di lavoro>" >&2; exit 1; }
+
+# negli eseguibili non restano i percorsi di chi costruisce
+FINESTRA=(--bin the-chat)
+[[ " $* " == *" nativa "* ]] && FINESTRA=()
+cargo build --release --bin thechat-engine --bin thechat $FINESTRA --config "target.aarch64-apple-darwin.rustflags=['--remap-path-prefix=$HOME=casa', '--remap-path-prefix=$R=the-chat', '-Cstrip=symbols']"
+mkdir -p target/finta target/mac
+sh whatsapp/costruisci.sh ../target/release/thechat-whatsapp -ldflags "-s -w"
+if [[ " $* " == *" finta "* ]]; then
+  sh whatsapp/costruisci.sh ../target/finta/wa-finta -tags finta
+  (cd prove/finta && cargo build -q --target-dir "$R/target/finta")
+fi
+BIN=target/release/the-chat
+if [[ " $* " == *" nativa "* ]]; then
+  S=(--package-path macos --scratch-path target/swift -c release -Xswiftc -gnone -Xswiftc -file-prefix-map -Xswiftc "$R=the-chat")
+  swift build $S
+  BIN="$(swift build $S --show-bin-path)/TheChat"
+fi
+
+APP="target/mac/THE CHAT.app"; C="$APP/Contents"
+rm -rf "$APP"
+mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources"
+strip -x -S "$BIN" -o "$C/MacOS/THE CHAT"
+cp target/release/{thechat-engine,thechat,thechat-whatsapp} "$C/MacOS/"
+cp tdlib/libtdjson.dylib "$C/Frameworks/"
+cp macos/icona.icns LICENSE "$C/Resources/"
+[[ " $* " == *" nativa "* ]] && cp ui/caratteri/Inter.ttf "$C/Resources/"   # in quella Slint e' gia' dentro
+python3.13 strumenti/licenze.py > "$C/Resources/THIRD-PARTY-LICENSES.txt"
+cat > "$C/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>THE CHAT</string>
+  <key>CFBundleDisplayName</key><string>THE CHAT</string>
+  <key>CFBundleIdentifier</key><string>it.thechat.mac</string>
+  <key>CFBundleExecutable</key><string>THE CHAT</string>
+  <key>CFBundleIconFile</key><string>icona</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$V</string>
+  <key>CFBundleVersion</key><string>$V</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>it</string></array>
+  <key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>To record voice messages. The microphone is on only while you record.</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>LSEnvironment</key><dict><key>MallocSpaceEfficient</key><string>1</string></dict>
+</dict>
+</plist>
+EOF
+
+# la domanda del microfono la fa macOS, nella lingua del Mac
+mkdir -p "$C/Resources/en.lproj" "$C/Resources/it.lproj"
+echo '"NSMicrophoneUsageDescription" = "To record voice messages. The microphone is on only while you record.";' > "$C/Resources/en.lproj/InfoPlist.strings"
+echo '"NSMicrophoneUsageDescription" = "Per registrare i messaggi vocali. Il microfono è acceso solo mentre registri.";' > "$C/Resources/it.lproj/InfoPlist.strings"
+
+# nessun percorso personale, e niente che dipenda da Homebrew
+for f in "$C"/MacOS/* "$C"/Frameworks/*; do
+  # si contano tutti: fermandosi ai primi, con `pipefail` la riga darebbe falso proprio quando sono tanti
+  if [ "$(strings -a "$f" | grep -c "$HOME")" != 0 ]; then echo "$f: c'e' ancora un percorso di questo Mac" >&2; exit 1; fi
+  if otool -L "$f" | grep -E '/opt/|/usr/local/'; then echo "$f: dipende da Homebrew" >&2; exit 1; fi
+done
+
+# LA FIRMA, dall'interno verso l'esterno. Con un certificato fisso macOS riconosce l'app anche dopo averla ricostruita.
+if [[ " $* " == *" adhoc "* ]]; then FIRMA=-
+elif ! security find-identity -p codesigning 2>/dev/null | grep -q "\"$FIRMA\""; then
+  echo "attenzione: manca il certificato «$FIRMA»: firma ad hoc" >&2; FIRMA=-
+fi
+for x in Frameworks/libtdjson.dylib:it.thechat.mac.tdlib MacOS/thechat-whatsapp:it.thechat.mac.ponte MacOS/thechat:it.thechat.mac.terminale MacOS/thechat-engine:it.thechat.mac.motore; do
+  codesign --force --sign "$FIRMA" -i "${x##*:}" "$C/${x%%:*}"
+done
+codesign --force --sign "$FIRMA" "$APP"
+codesign --verify --deep --strict "$APP"
+echo "pronta: $R/$APP ($(du -sh "$APP" | cut -f1 | tr -d ' '), versione $V)"
+
+if [[ " $* " == *" pacco "* ]]; then
+  Z="target/mac/THE-CHAT-$V-mac.zip"; PROVA="$(mktemp -d)"
+  rm -f "$Z"
+  ditto -c -k --norsrc --noextattr --noacl --keepParent "$APP" "$Z"
+  ditto -x -k "$Z" "$PROVA"; codesign --verify --deep --strict "$PROVA/THE CHAT.app"; rm -rf "$PROVA"   # estratta, la firma vale ancora
+  echo "pacco: $R/$Z ($(du -h "$Z" | cut -f1 | tr -d ' '))"
+fi
+
+if [[ " $* " == *" installa "* ]]; then
+  if pgrep -xq "THE CHAT"; then echo "THE CHAT e' aperta: chiudila (Cmd+Q) e rilancia" >&2; exit 1; fi
+  rm -rf "/Applications/THE CHAT.app"
+  ditto "$APP" "/Applications/THE CHAT.app"
+  echo "messa in Applicazioni"
+fi

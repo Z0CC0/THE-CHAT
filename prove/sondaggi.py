@@ -2,6 +2,7 @@
    python prove/sondaggi.py [cartella per le foto] [finestra.exe]      serve `sh strumenti/costruisci.sh finta`, il Telegram finto che costruisce prove/prova.py, e Pillow."""
 import hashlib, http.client, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time
 from PIL import Image
+from chiave import testata
 
 R = pathlib.Path(__file__).resolve().parent.parent
 T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-sondaggi-"))
@@ -18,7 +19,7 @@ def ok(cosa, vero, visto=""):
     if not vero: male.append(cosa)
 def http_(via, corpo):
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=30)
-    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json"}); return json.loads(c.getresponse().read())
+    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json", **testata(AMB["THECHAT_DATA"])}); return json.loads(c.getresponse().read())
 def comando(id, finestra=True, **p): return http_("/commands", {"id": id, "params": p, "finestra": finestra})
 def dati(id, **p): r = comando(id, **p); assert r["ok"], (id, p, r); return r["results"][0]["data"]
 def chat(nome): return next((c for c in http_("/vista", {})["chat"] if c["nome"] == nome), None)
@@ -101,7 +102,7 @@ def whatsapp():
     impronta = lambda *n: ",".join(hashlib.sha256(x.encode()).hexdigest() for x in n)
     aspetta("i voti degli altri si decifrano, e vale l'ultimo", lambda: conti(sondaggio(G, "Che giorno?")) == [(0, False), (2, False), (0, False)])
     ok("anche quelli arrivati con la storia", conti(sondaggio(G, "Chi guida?")) == [(0, False), (1, False)], sondaggio(G, "Chi guida?"))
-    ok("un voto ritirato non conta", conti(sondaggio(G, "Cosa porti?")) == [(1, False), (0, False), (1, False)] and sondaggio(G, "Cosa porti?")["voto"]["votanti"] == 1)
+    aspetta("un voto ritirato non conta", lambda: conti(sondaggio(G, "Cosa porti?")) == [(1, False), (0, False), (1, False)] and sondaggio(G, "Cosa porti?")["voto"]["votanti"] == 1)
     ok("si vota", vota("Che giorno?", 1)["ok"] and conti(sondaggio(G, "Che giorno?")) == [(1, True), (2, False), (0, False)])
     ok("e gli altri leggono proprio quello", voti() == [["voto", "P2", impronta("Sabato")]], voti())
     vota("Che giorno?", 2); ok("si cambia idea", conti(sondaggio(G, "Che giorno?")) == [(0, False), (3, True), (0, False)] and voti()[-1][2] == impronta("Domenica"))

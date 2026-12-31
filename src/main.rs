@@ -1,6 +1,5 @@
-// THE CHAT — la finestra nativa di Windows (Slint). Disegna cio' che le dice il motore (`thechat-engine`), e gli manda
+// THE CHAT — la finestra, su Windows e sul Mac (Slint). Disegna cio' che le dice il motore (`thechat-engine`), e gli manda
 // gli stessi comandi del terminale. Con Telegram non parla mai lei.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,12 +16,15 @@ use the_chat::json::{Object, Value};
 use the_chat::lingua::{self, tr};
 use the_chat::{emoji, link, trf, vocale};
 use the_chat::telegram::{servizio_di, NOMI, TELEGRAM, WHATSAPP};
+use the_chat::{pc, sistema};
 
 slint::include_modules!();
 
+#[cfg_attr(target_os = "macos", path = "filmato_mac.rs")]
 mod filmato;
 mod microfono;
 mod prove;
+#[cfg_attr(target_os = "macos", path = "sistema_mac.rs")]
 mod sistema;
 mod sticker;
 
@@ -205,6 +207,10 @@ impl Finestra {
         let _ = self.sveglia.send(Sveglia::Giro(Giro { subito: true, ..self.giro.clone() }));
     }
 
+    /// Il giro com'e', senza guardare se la finestra e' davanti: si sta nascondendo.
+    #[cfg(target_os = "macos")]
+    fn sveglia_cosi(&self) { let _ = self.sveglia.send(Sveglia::Giro(self.giro.clone())); }
+
     /// La persona e' arrivata davanti alla chat, o se n'e' andata: si rilegge solo se e' arrivata.
     fn sguardo(&mut self, ui: &Principale) {
         let attiva = guarda(&self.ui);
@@ -277,7 +283,7 @@ impl Finestra {
             } else { format!("{}{}.", suggerimento[..1].to_uppercase(), &suggerimento[1..]) }),
             "serve il codice QR" => ("qr", tr("Sul telefono: WhatsApp › Impostazioni › Dispositivi collegati › Collega un dispositivo, poi inquadra questo codice.").into()),
             "collegato" => ("", String::new()),
-            "mancano api_id e api_hash" => ("api", tr("Sul sito di Telegram crea un'applicazione (nome a piacere, tipo Desktop) e copia qui api_id e api_hash. Restano su questo PC, cifrati.").into()),
+            "mancano api_id e api_hash" => ("api", trf!("Sul sito di Telegram crea un'applicazione (nome a piacere, tipo Desktop) e copia qui api_id e api_hash. Restano su questo {}, cifrati.", pc!())),
             "serve il numero" => ("telefono", tr("Il tuo numero, col prefisso del Paese.").into()),
             "serve il codice" => ("codice", tr("Il codice è arrivato nell'app Telegram del telefono, oppure per SMS.").into()),
             "serve la password" => ("password", if suggerimento.is_empty() { tr("La password della verifica in due passaggi.").into() } else { trf!("La password della verifica in due passaggi. Suggerimento: {}", suggerimento) }),
@@ -457,7 +463,7 @@ impl Finestra {
             testo: t(s, "testo").into(), voti: if b(v, "conti") { format!("{} · {}%", n(s, "voti"), n(s, "percento")).into() } else { "".into() }, parte: if b(v, "conti") { n(s, "percento") as f32 / 100.0 } else { 0.0 },
             presa: prese.contains(&i), giusta: b(s, "giusta"), sbagliata: b(s, "mia") && matches!(s.get("giusta"), Some(Value::Bool(false))),
         }).collect();
-        let detto = [match (b(v, "quiz"), servizio_di(self.giro.chat) == TELEGRAM, b(v, "anonimo")) { (true, _, _) => "Quiz", (_, false, false) => tr("Sondaggio"), (_, true, false) => tr("Sondaggio pubblico"), _ => tr("Sondaggio anonimo") }.to_string(), if b(v, tr("chiuso")) { tr("chiuso").into() } else if b(v, "piu") { tr("più risposte").into() } else { String::new() },
+        let detto = [match (b(v, "quiz"), servizio_di(self.giro.chat) == TELEGRAM, b(v, "anonimo")) { (true, _, _) => "Quiz", (_, false, false) => tr("Sondaggio"), (_, true, false) => tr("Sondaggio pubblico"), _ => tr("Sondaggio anonimo") }.to_string(), if b(v, "chiuso") { tr("chiuso").into() } else if b(v, "piu") { tr("più risposte").into() } else { String::new() },
             match quante { 0 => tr("nessun voto").into(), 1 => tr("1 voto").into(), x => trf!("{} voti", x) }];
         let id = SharedString::from(n(m, "id").to_string());
         Some(Messaggio {
@@ -622,7 +628,7 @@ impl Finestra {
             let coda = coda.clone();
             std::thread::spawn(move || loop {
                 let Some((i, id, p)) = coda.lock().ok().and_then(|mut c| c.next()) else { return };
-                let p = if p.is_empty() { canale::chiedi("POST", "/file", Some(Object::new().with("file_id", id))).map(|o| t(&o, "percorso").to_string()).unwrap_or_default() } else { p };
+                let p = if p.is_empty() { canale::dalla_finestra("/file", Object::new().with("file_id", id)).map(|o| t(&o, "percorso").to_string()).unwrap_or_default() } else { p };
                 let Some((q, _)) = std::fs::read(p).ok().and_then(|d| sticker::Sticker::apri(d, lato)?.prossimo()) else { continue };
                 let q = Pixel::clone_from_slice(q.as_raw(), q.width(), q.height());
                 let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
@@ -690,7 +696,7 @@ impl Finestra {
         let p = Object::new().with("chat", id_chat(self.giro.chat)).with("messaggio", id.parse::<i64>().unwrap_or(0));
         let corpo = Object::new().with("id", "messaggi.reazioni").with("params", p).with("finestra", true);
         std::thread::spawn(move || {
-            let r = canale::chiedi("POST", "/commands", Some(corpo));
+            let r = canale::dalla_finestra("/commands", corpo);
             let _ = slint::invoke_from_event_loop(move || { con(|_, ui| {
                 let s = ui.global::<Stato>();
                 if s.get_menu_messaggio().id != id { return }
@@ -740,9 +746,11 @@ impl Finestra {
         let ultimo = ids.iter().copied().max().unwrap_or(0);
         if n(a, "non_letti") == 0 || ultimo == 0 || ultimo == self.letti || !guarda(&self.ui) { return }
         self.letti = ultimo;
+        #[cfg(target_os = "macos")]
+        sistema::togli_avviso(self.giro.chat, self.giro.argomento);
         let ids: Vec<Value> = ids.into_iter().map(Value::from).collect();
         let corpo = Object::new().with("chat", self.giro.chat).with("argomento", self.giro.argomento).with("messaggi", ids);
-        std::thread::spawn(move || { let _ = canale::chiedi("POST", "/letti", Some(corpo)); });
+        std::thread::spawn(move || { let _ = canale::dalla_finestra("/letti", corpo); });
     }
 
     /// Un comando al motore, lo stesso del terminale; se rifiuta lo si legge in basso.
@@ -751,7 +759,7 @@ impl Finestra {
     fn comando_e_poi(&mut self, id: &'static str, params: Object, poi: impl FnOnce(&mut Finestra, &Principale, Result<&Object, ()>) + Send + 'static) {
         let corpo = Object::new().with("id", id).with("params", params).with("finestra", true);
         std::thread::spawn(move || {
-            let r = canale::chiedi("POST", "/commands", Some(corpo));
+            let r = canale::dalla_finestra("/commands", corpo);
             let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
                 match &r {
                     Ok(o) if b(o, "ok") => { let d = lista(o, "results").first().and_then(|x| x.get("data")).and_then(Value::as_object).cloned().unwrap_or_default(); poi(f, ui, Ok(&d)) }
@@ -820,7 +828,7 @@ impl Finestra {
         slint::Timer::single_shot(Duration::from_millis(if matches!(come, Cerca::Scritto) { 300 } else { 0 }), move || {
             if con(|f, _| f.cerca_giro == giro) != Some(true) { return }
             std::thread::spawn(move || {
-                let r = canale::chiedi("POST", "/commands", Some(Object::new().with("id", "contatti.cerca").with("params", p).with("finestra", true).with("limit", 100i64)));
+                let r = canale::dalla_finestra("/commands", Object::new().with("id", "contatti.cerca").with("params", p).with("finestra", true).with("limit", 100i64));
                 let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
                     if f.cerca_giro != giro { return }
                     f.trovati = r.as_ref().ok().filter(|o| b(o, "ok")).and_then(|o| Some(lista(lista(o, "results").first()?, "data").into_iter().cloned().collect())).unwrap_or_default();
@@ -888,6 +896,17 @@ impl Finestra {
         self.guasti = 0;
         ui.global::<Stato>().set_ancora("".into());
         self.sveglia();
+    }
+
+    /// Il clic su un avviso, o una chat chiesta dal terminale.
+    fn apri_da_fuori(&mut self, ui: &Principale, chat: i64, argomento: i64) {
+        if self.registra.is_some() && self.giro.chat != chat { return }
+        let s = ui.global::<Stato>();
+        s.set_vista("chat".into());
+        s.set_servizio(servizio_di(chat) as i32);
+        self.luogo = Luogo::Chat;
+        self.apri(ui, chat, argomento);
+        if argomento != 0 { self.vai(ui, Luogo::Gruppo(chat)) }
     }
 
     /// Nessuna chat aperta: si e' passati all'altro servizio.
@@ -1084,7 +1103,7 @@ impl Finestra {
                     con(|f, ui| if guarda(&f.ui) || prove::in_prova() { let s = ui.global::<Stato>(); s.set_quadro(slint::Image::from_rgba8(q)); s.set_gira(id.to_string().into()) });
                 });
             });
-            // un formato che Windows non sa leggere: si apre fuori
+            // un formato che il sistema non sa leggere: si apre fuori
             if !bene { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| { f.ferma(ui); f.con_il_file(ui, id, Fine::Apri) }); }); }
         });
     }
@@ -1103,7 +1122,7 @@ impl Finestra {
         s.set_suona_corre(true);
         if self.file_di(id).is_some_and(|(m, _)| t(&m, "tipo") == "vocale" && !b(&m, "mio")) {
             let corpo = Object::new().with("chat", self.giro.chat).with("messaggio", id);
-            std::thread::spawn(move || { let _ = canale::chiedi("POST", "/ascoltato", Some(corpo)); });
+            std::thread::spawn(move || { let _ = canale::dalla_finestra("/ascoltato", corpo); });
         }
         let (veloce, muto) = (s.get_suona_veloce() as f64, prove::in_prova());   // una prova non fa rumore
         std::thread::spawn(move || {
@@ -1123,7 +1142,7 @@ impl Finestra {
             let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
                 if !f.audio.as_ref().is_some_and(|a| a.2 == questo) { return }
                 f.ferma_audio(ui);
-                if !bene { f.dice(ui, tr("Windows non sa leggere questo audio qui dentro: lo apro fuori.")); f.con_il_file(ui, id, Fine::Apri) }
+                if !bene { f.dice(ui, &trf!("{} non sa leggere questo audio qui dentro: lo apro fuori.", sistema!())); f.con_il_file(ui, id, Fine::Apri) }
             }); });
         });
     }
@@ -1236,7 +1255,7 @@ impl Finestra {
                     });
                 });
             });
-            if !bene { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| if f.visore == id { f.chiudi_visore(ui); f.dice(ui, tr("Windows non sa leggere questo video qui dentro: lo apro fuori.")); f.con_il_file(ui, id, Fine::Apri) }); }); }
+            if !bene { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| if f.visore == id { f.chiudi_visore(ui); f.dice(ui, &trf!("{} non sa leggere questo video qui dentro: lo apro fuori.", sistema!())); f.con_il_file(ui, id, Fine::Apri) }); }); }
         });
     }
 
@@ -1341,12 +1360,12 @@ fn conta_spazio() {
     con(|f, ui| { let s = ui.global::<Stato>(); if !s.get_telegram_dentro() && !s.get_whatsapp_dentro() { return } f.comando_e_poi("file.spazio", Object::new(), |_, ui, r| if let Ok(d) = r {
         let quanti = n(d, "file");
         let (file, resto) = (quanto_pesa(n(d, "byte")), quanto_pesa(n(d, "database")));
-        ui.global::<Stato>().set_spazio(if quanti == 1 { trf!("Un file sul PC: {}. Più {} di messaggi salvati.", file, resto) } else { trf!("{} file sul PC: {}. Più {} di messaggi salvati.", quanti, file, resto) }.into());
+        ui.global::<Stato>().set_spazio(if quanti == 1 { trf!("Un file sul {}: {}. Più {} di messaggi salvati.", pc!(), file, resto) } else { trf!("{} file sul {}: {}. Più {} di messaggi salvati.", quanti, pc!(), file, resto) }.into());
     })});
 }
 
 fn scarica(file: i64, smetti: bool) {
-    std::thread::spawn(move || { let _ = canale::chiedi("POST", "/scarica", Some(Object::new().with("file_id", file).with("smetti", smetti))); });
+    std::thread::spawn(move || { let _ = canale::dalla_finestra("/scarica", Object::new().with("file_id", file).with("smetti", smetti)); });
 }
 
 /// La lingua della finestra. I testi di `ui/` cambiano da soli; il resto lo riscrive `disegna`.
@@ -1355,7 +1374,10 @@ fn parla(ui: &Principale, quale: &str) {
     if s.get_lingua() == quale { return }
     s.set_lingua(quale.into());
     let _ = slint::select_bundled_translation(if quale == "it" { "" } else { "en" });
-    if lingua::scegli((quale == "it") as usize) && s.get_vista() == "impostazioni" { slint::Timer::single_shot(Duration::ZERO, conta_spazio) }
+    let cambiata = lingua::scegli((quale == "it") as usize);
+    #[cfg(target_os = "macos")]
+    if cambiata { sistema::menu() }
+    if cambiata && s.get_vista() == "impostazioni" { slint::Timer::single_shot(Duration::ZERO, conta_spazio) }
 }
 
 /// Quanto sono grandi testi ed emoji.
@@ -1379,10 +1401,12 @@ fn rimpicciolita(p: &Path, lato: u32) -> Option<Pixel> {
 fn aspetta(sveglia: mpsc::Sender<Sveglia>) {
     let (mut nota, mut avviato, mut nuovo) = (-1i64, false, true);
     while !CHIUDO.load(Ordering::Relaxed) {
-        match canale::chiedi("POST", "/attendi", Some(Object::new().with("revisione", nota))) {
+        match canale::dalla_finestra("/attendi", Object::new().with("revisione", nota)) {
             Ok(r) => {
                 avviato = false;   // se si spegne lo si riavvia
                 let (r2, apri) = (n(&r, "revisione"), n(&r, "apri"));
+                #[cfg(target_os = "macos")]
+                for a in lista(&r, "avvisi") { sistema::avvisa(a) }
                 let cambiato = r2 != nota || apri != 0 || nuovo;
                 nota = r2;
                 if cambiato && sveglia.send(Sveglia::Cambiato { apri, argomento: n(&r, "apri_argomento"), nuovo: std::mem::take(&mut nuovo) }).is_err() { return }
@@ -1395,6 +1419,11 @@ fn aspetta(sveglia: mpsc::Sender<Sveglia>) {
             }
             Err(Muto::Porta(_) | Muto::Altro) => {
                 avverti(tr("La porta del motore è occupata da un altro programma: scegline un'altra con THECHAT_PORT."));
+                std::thread::sleep(Duration::from_secs(5));
+            }
+            Err(Muto::Estraneo(_)) => {
+                (nota, nuovo) = (-1, true);
+                avverti(tr("Il motore acceso non riconosce questa finestra: è di un altro utente del computer, di un'altra versione, o usa un'altra cartella dei dati. Spegnilo, o scegli un'altra porta con THECHAT_PORT."));
                 std::thread::sleep(Duration::from_secs(5));
             }
         }
@@ -1418,14 +1447,14 @@ fn ascolta(sveglie: mpsc::Receiver<Sveglia>) {
             }
         }
         let ora = (giro.chat, giro.argomento, giro.attiva);
-        if detto != Some(ora) && canale::chiedi("POST", "/revisione", Some(Object::new().with("attiva", giro.attiva).with("chat", giro.chat).with("argomento", giro.argomento))).is_ok() { detto = Some(ora) }
+        if detto != Some(ora) && canale::dalla_finestra("/revisione", Object::new().with("attiva", giro.attiva).with("chat", giro.chat).with("argomento", giro.argomento)).is_ok() { detto = Some(ora) }
         let (apri, argomento) = std::mem::take(&mut aprire);
-        if apri != 0 { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| { if f.registra.is_some() && f.giro.chat != apri { return } let s = ui.global::<Stato>(); s.set_vista("chat".into()); s.set_servizio(servizio_di(apri) as i32); f.luogo = Luogo::Chat; f.apri(ui, apri, argomento); if argomento != 0 { f.vai(ui, Luogo::Gruppo(apri)) } }); }); }
+        if apri != 0 { let _ = slint::invoke_from_event_loop(move || { con(|f, ui| f.apri_da_fuori(ui, apri, argomento)); }); }
         if !subito && (!rileggi || ultima.elapsed() < Duration::from_millis(400)) { continue }
         let corpo = Object::new().with("gruppo", giro.gruppo);
         let corpo = if giro.chat == 0 { corpo } else { corpo.with("chat", giro.chat).with("argomento", giro.argomento).with("quanti", giro.quanti).with("perno", giro.perno) };
         ultima = std::time::Instant::now();
-        if let Ok(v) = canale::chiedi("POST", "/vista", Some(corpo)) {
+        if let Ok(v) = canale::dalla_finestra("/vista", corpo) {
             rileggi = false;
             let _ = slint::invoke_from_event_loop(move || { con(|f, ui| { f.vista = v; f.disegna(ui); f.riprova(ui) }); });
         }
@@ -1440,7 +1469,7 @@ fn maiuscola(t: &str) -> String { let mut c = t.chars(); c.next().map_or(String:
 fn elenca(id: &'static str, params: Object, poi: impl FnOnce(&mut Finestra, &Principale, Result<Vec<Object>, ()>) + Send + 'static) {
     let corpo = Object::new().with("id", id).with("params", params).with("finestra", true).with("limit", 100_000i64);
     std::thread::spawn(move || {
-        let v = canale::chiedi("POST", "/commands", Some(corpo)).ok().filter(|o| b(o, "ok")).map(|o| lista(&o, "results").first().map(|r| lista(r, "data").into_iter().cloned().collect()).unwrap_or_default());
+        let v = canale::dalla_finestra("/commands", corpo).ok().filter(|o| b(o, "ok")).map(|o| lista(&o, "results").first().map(|r| lista(r, "data").into_iter().cloned().collect()).unwrap_or_default());
         let _ = slint::invoke_from_event_loop(move || { con(|f, ui| poi(f, ui, v.ok_or(()))); });
     });
 }
@@ -1457,6 +1486,9 @@ fn collega(ui: &Principale) {
     // prima che il motore risponda la lingua si legge da qui
     parla(ui, lingua::LINGUE[the_chat::dati::leggi_impostazioni(&the_chat::dati::cartella(None)).0.lingua]);
     let s = ui.global::<Stato>();
+    s.set_pc(pc!().into());
+    if cfg!(target_os = "macos") { s.set_carattere_emoji("Apple Color Emoji".into()) }
+    s.set_sistema(sistema!().into());
     s.set_versione(env!("CARGO_PKG_VERSION").into());
     s.set_messaggi(righe.into());
     s.set_sticker(quadri.into());
@@ -1536,7 +1568,7 @@ fn collega(ui: &Principale) {
         mostra_emoji(&s, emoji::tutte(&[]), false);
         s.set_emoji_aperta(true);
         std::thread::spawn(|| {
-            let r = canale::chiedi("POST", "/emoji", Some(Object::new()));
+            let r = canale::dalla_finestra("/emoji", Object::new());
             let usate: Vec<String> = r.ok().and_then(|o| Some(o.get("usate")?.as_list()?.iter().filter_map(Value::as_str).map(str::to_string).collect())).unwrap_or_default();
             // se intanto si e' cercato o chiuso, non si tocca
             let _ = slint::invoke_from_event_loop(move || { con(|_, ui| { let s = ui.global::<Stato>(); if !usate.is_empty() && s.get_emoji_aperta() && s.get_emoji_cercata().is_empty() { mostra_emoji(&s, emoji::tutte(&usate), true) } }); });
@@ -1553,7 +1585,7 @@ fn collega(ui: &Principale) {
             let Some(ui) = w.upgrade() else { return };
             ui.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: e.clone() });
             ui.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: e.clone() });
-            std::thread::spawn(move || { let _ = canale::chiedi("POST", "/emoji", Some(Object::new().with("usata", e.as_str()))); });
+            std::thread::spawn(move || { let _ = canale::dalla_finestra("/emoji", Object::new().with("usata", e.as_str())); });
         });
     });
     s.on_apri_link(|l| sistema::apri_sito(&link::indirizzo(&l)));
@@ -1601,7 +1633,7 @@ fn entra(passo: &str, uno: &str, due: &str) {
     let c = Object::new().with("passo", passo);
     let c = if passo == "esci" { c.with("servizio", uno) } else if passo == "api" { c.with("api_id", uno).with("api_hash", due) } else { c.with("valore", uno) };
     std::thread::spawn(move || {
-        let r = canale::chiedi("POST", "/accesso", Some(c));
+        let r = canale::dalla_finestra("/accesso", c);
         let _ = slint::invoke_from_event_loop(move || { con(|f, ui| {
             let s = ui.global::<Stato>();
             s.set_passo_lavora(false);
@@ -1609,6 +1641,23 @@ fn entra(passo: &str, uno: &str, due: &str) {
             f.sveglia();
         }); });
     });
+}
+
+/// Il tasto che chiude. Su Windows con «Resta collegato» resta il motore, che mostra gli avvisi da solo; sul Mac li mostra la
+/// finestra, che si nasconde nella barra dei menu.
+fn chiudi_o_nascondi() {
+    #[cfg(target_os = "macos")]
+    if con(|f, ui| {
+        if !ui.global::<Stato>().get_resta_acceso() { return false }
+        f.lascia(ui);
+        f.giro.attiva = false;
+        f.sveglia_cosi();
+        true
+    }) == Some(true) {
+        if let Some(ui) = con(|_, ui| ui.clone_strong()) { sistema::nascondi(&ui) }
+        return
+    }
+    chiudi()
 }
 
 /// Alla chiusura la bozza si salva, e il motore si spegne se deve.
@@ -1623,31 +1672,43 @@ fn chiudi() {
         let s = ui.global::<Stato>();
         let scritto = s.get_bozza().to_string();
         let da_salvare = f.giro.chat != 0 && !matches!(f.sopra, Sopra::Modifica(_)) && scritto != f.bozza_nota;
-        (da_salvare.then(|| f.qui().with("testo", scritto)), s.get_resta_acceso())
+        (da_salvare.then(|| f.qui().with("testo", scritto)), s.get_resta_acceso() && cfg!(windows))
     });
-    if let Some((bozza, resta)) = cosa {
-        if let Some(p) = bozza { let _ = canale::chiedi("POST", "/commands", Some(Object::new().with("id", "messaggi.bozza").with("params", p).with("finestra", true))); }
-        let _ = canale::chiedi("POST", "/revisione", Some(Object::new().with("attiva", false).with("chat", 0i64)));
-        if !resta { let _ = canale::chiedi("POST", "/spegni", Some(Object::new())); }
-    }
+    let ultime = move || {
+        let Some((bozza, resta)) = cosa else { return true };
+        if let Some(p) = bozza { let _ = canale::dalla_finestra("/commands", Object::new().with("id", "messaggi.bozza").with("params", p).with("finestra", true)); }
+        let _ = canale::dalla_finestra("/revisione", Object::new().with("attiva", false).with("chat", 0i64));
+        resta || canale::dalla_finestra("/spegni", Object::new()).is_ok()
+    };
     // non basta chiedere al giro degli eventi di finire: se non lo fa, la finestra resta in memoria e non se ne apre un'altra
-    std::process::exit(0)
+    #[cfg(not(target_os = "macos"))]
+    { ultime(); std::process::exit(0) }
+    // macOS vuole che il giro continui, e dopo la chiusura non deve restare nessun processo
+    #[cfg(target_os = "macos")]
+    { sistema::togli_avvisi(); std::thread::spawn(move || { let sentito = ultime(); sistema::aspetta_il_motore(sentito); sistema::fine() }); }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "macos")]
+    sistema::parca();
     let argomenti: Vec<String> = std::env::args().collect();
     let gesti = argomenti.iter().position(|a| a == "--gesti").and_then(|i| argomenti.get(i + 1));
     if gesti.is_none() && !sistema::unica() { return Ok(()) }
     // il disegno su processore: poca memoria, e niente scheda video occupata a finestra ferma
     if std::env::var_os("SLINT_BACKEND").is_none() { std::env::set_var("SLINT_BACKEND", "winit-skia-software") }
+    #[cfg(target_os = "macos")]
+    sistema::cornice_del_mac()?;
     let ui = Principale::new()?;
+    ui.set_in_prova(prove::in_prova());
+    #[cfg(target_os = "macos")]
+    sistema::parti(&ui);
     collega(&ui);
+    ui.window().on_close_requested(|| { chiudi_o_nascondi(); slint::CloseRequestResponse::HideWindow });
     if let Some(gesti) = gesti {
         prove::gesti(&ui, gesti);
         slint::run_event_loop_until_quit()?;
         return Ok(());
     }
-    ui.window().on_close_requested(|| { chiudi(); slint::CloseRequestResponse::HideWindow });
     ui.show()?;
     let w = ui.as_weak();
     slint::Timer::single_shot(Duration::from_millis(50), move || sistema::angoli_tondi(&w.unwrap()));

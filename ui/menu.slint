@@ -1,4 +1,4 @@
-// IL MENU DEL TASTO DESTRO, disegnato da noi: quello di Windows non segue l'aspetto dell'app. E la scelta di a chi inoltrare.
+// IL MENU DEL TASTO DESTRO, disegnato da noi: quello del sistema non segue l'aspetto dell'app. E la scelta di a chi inoltrare.
 import { Tema } from "tema.slint";
 import { Stato, VoceChat, Messaggio } from "stato.slint";
 import { Tondo, Campo, Leva, Tasto } from "comuni.slint";
@@ -85,7 +85,7 @@ export component MenuDestro inherits Rectangle {
                         horizontal-stretch: 1;
                         border-radius: Tema.raggio;
                         background: sopra.has-hover ? Tema.velo-14 : transparent;
-                        Text { text: e; font-family: "Segoe UI Emoji"; font-size: 17px * Tema.k; }
+                        Text { text: e; font-family: Stato.carattere-emoji; font-size: 17px * Tema.k; }
                         sopra := TouchArea { mouse-cursor: pointer; clicked => { root.fai("reagisci " + e); } }
                     }
                 }
@@ -104,7 +104,7 @@ export component MenuDestro inherits Rectangle {
                 if root.m.file != "": Filo { }
                 if root.m.file != "": Voce { scritta: @tr("Salva con nome…"); premuta => { root.fai("salva"); } }
                 if root.m.file != "": Voce { scritta: @tr("Mostra nella cartella"); premuta => { root.fai("cartella"); } }
-                if root.m.file != "": Voce { scritta: @tr("Apri con Windows"); premuta => { root.fai("apri-fuori"); } }
+                if root.m.file != "": Voce { scritta: @tr("Apri con {}", Stato.sistema); premuta => { root.fai("apri-fuori"); } }
                 Filo { }
                 Voce { scritta: @tr("Elimina"); rossa: true; avanti: true; premuta => { root.pagina = "elimina"; } }
             }

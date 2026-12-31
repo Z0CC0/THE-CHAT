@@ -1,42 +1,14 @@
 """IL PACCHETTO DA PUBBLICARE, dopo `sh strumenti/costruisci.sh`:
    python strumenti/pacco.py        target/pacco/: l'installatore e lo zip portatile
    python strumenti/pacco.py qui    mette anche gli eseguibili in questa cartella, per usare l'app da qui"""
-import json, os, pathlib, re, shutil, subprocess, sys, time, zipfile
+import os, pathlib, re, shutil, subprocess, sys, time, zipfile
+from licenze import esce, licenze
 
 R = pathlib.Path(__file__).resolve().parent.parent
 FUORI = R / "target/pacco"
 P = FUORI / "THE CHAT"
 V = re.search(r'^version = "(.+?)"', (R / "Cargo.toml").read_text(encoding="utf-8"), re.M)[1]
 ESE = {"the-chat.exe": "THE CHAT.exe", "thechat-engine.exe": "thechat-engine.exe", "thechat-whatsapp.exe": "thechat-whatsapp.exe", "thechat.exe": "thechat.exe"}
-os.environ["PATH"] += os.pathsep + r"C:\Program Files\Go\bin"
-
-
-def esce(*c, dove=R): return subprocess.run(c, cwd=dove, check=True, capture_output=True, text=True, encoding="utf-8").stdout
-
-
-def licenze():
-    """I testi delle licenze di tutto cio' che finisce negli eseguibili."""
-    v = []
-    m = {(p["name"], p["version"]): p for p in json.loads(esce("cargo", "metadata", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-msvc"))["packages"]}
-    albero = {tuple(x.split()[:2]) for x in esce("cargo", "tree", "-e", "normal", "--prefix", "none", "--target", "x86_64-pc-windows-msvc").splitlines() if x.strip()}
-    for n, ver in sorted(albero):
-        p = m[n, ver[1:]]
-        if n != "the-chat": v.append((f"{n} {ver[1:]}", p["license"] or "", p["repository"] or "", pathlib.Path(p["manifest_path"]).parent))
-    for x in sorted(set(esce("go", "list", "-deps", "-f", "{{with .Module}}{{.Path}}|{{.Version}}|{{.Dir}}{{end}}", ".", dove=R / "whatsapp").split("\n"))):
-        if x and not x.startswith("thechat/"): n, ver, d = x.split("|"); v.append((f"{n} {ver}", "", "https://" + n, pathlib.Path(d)))
-    v += [("TDLib", "BSL-1.0", "https://github.com/tdlib/td", R / "tdlib"), ("Inter", "OFL-1.1", "https://github.com/rsms/inter", R / "ui/caratteri"), ("ThorVG 1.1.2 (draws the stickers)", "MIT", "https://github.com/thorvg/thorvg", R / "strumenti/thorvg"), ("Emoji names (Unicode CLDR)", "Unicode-3.0", "https://github.com/unicode-org/cldr-json", R / "strumenti/unicode"),
-          ("OpenSSL (inside tdjson.dll)", "Apache-2.0", "https://github.com/openssl/openssl", None), ("zlib (inside tdjson.dll)", "Zlib", "https://zlib.net", None), ("Skia", "BSD-3-Clause", "https://skia.org", None), ("Visual C++ runtime (msvcp140.dll, vcruntime140*.dll)", "Microsoft, redistributable", "https://visualstudio.microsoft.com", None)]
-    testi, righe = {}, []
-    for nome, sigla, dove, d in v:
-        righe.append(f"{nome}  {sigla}  {dove}")
-        for f in sorted(d.iterdir()) if d else []:
-            if f.is_file() and re.match(r"(?i)(.*-)?(licen[sc]e|copying|copyright|notice|unlicense|ofl)", f.name) and f.stat().st_size < 200_000:
-                testi.setdefault(f.read_text(encoding="utf-8", errors="replace").strip(), []).append(nome)
-    t = ["THE CHAT is licensed under PolyForm Noncommercial 1.0.0 with additional terms (see LICENSE); the whatsapp folder is under MIT. It also contains the works of others listed here, each under its own license.",
-         "", "thechat-whatsapp.exe contains go.mau.fi/libsignal, which is GPL-3.0: that executable, as a whole, is distributed",
-         "under the GPL-3.0. Its complete source is at https://github.com/Z0CC0/THE-CHAT, folder whatsapp, with the versions in go.mod.", "", *righe]
-    for x, chi in testi.items(): t += ["", "=" * 100, ", ".join(sorted(set(chi))), "=" * 100, x]
-    return "\n".join(t) + "\n"
 
 
 def pulita(b):

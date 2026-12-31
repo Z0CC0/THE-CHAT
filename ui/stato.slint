@@ -80,6 +80,15 @@ export struct Messaggio {
 
 export global Stato {
     in property <string> versione;
+    in property <string> pc: "PC";                   // PC | Mac
+    in property <string> carattere-emoji: "Segoe UI Emoji";   // sul Mac «Apple Color Emoji»: senza, i segni vecchi come ☺️ escono in bianco e nero
+    in property <string> sistema: "Windows";         // Windows | macOS
+    in-out property <string> cursore;                // per le prove: il campo che ha il cursore
+    in-out property <string> dove;                   // per le prove: di quale messaggio si vuole sapere dov'e'
+    in-out property <length> dove-y;
+    in-out property <length> dove-alto;
+    in-out property <int> scorre-chiesto;            // per le prove: cresce, e `scorre` dice a che punto e' la chat
+    in-out property <string> scorre;
     // il menu del tasto destro: su cosa, e dove
     in-out property <string> menu;                   // messaggio | chat | "" (chiuso)
     in-out property <length> menu-x;

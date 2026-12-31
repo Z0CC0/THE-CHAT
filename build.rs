@@ -1,10 +1,18 @@
+// La finestra Slint. Su Windows anche l'icona degli eseguibili; sul Mac cio' che Slint non da', in Objective-C.
 fn main() {
     // i testi di `ui/` scritti con @tr("…") e il loro inglese, dentro il programma: vedi src/lingua.rs
     let opzioni = slint_build::CompilerConfiguration::new().with_bundled_translations("lingue").with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/principale.slint", opzioni).unwrap();
     thorvg();
-    println!("cargo:rerun-if-changed=ui/immagini/icona.ico");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+    #[cfg(target_os = "macos")]
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|s| s == "macos") {
+        println!("cargo:rerun-if-changed=src/mac.m");
+        cc::Build::new().file("src/mac.m").flag("-fobjc-arc").flag("-Wno-unused-parameter").compile("mac");
+        for f in ["AVFoundation", "Accelerate", "AppKit", "AudioToolbox", "CoreMedia", "CoreVideo", "QuartzCore", "UserNotifications"] { println!("cargo:rustc-link-lib=framework={f}"); }
+    }
+    #[cfg(windows)]
+    {
+        println!("cargo:rerun-if-changed=ui/immagini/icona.ico");
         let mut r = winresource::WindowsResource::new();
         r.set_icon("ui/immagini/icona.ico")
             .set("FileDescription", "THE CHAT")

@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="Windows version" src="https://img.shields.io/badge/Windows%2011-0.1.4-ff1f1f?style=flat-square">
-  <img alt="Mac version" src="https://img.shields.io/badge/macOS%2015%2B-0.1.2-000?style=flat-square">
+  <img alt="Mac version" src="https://img.shields.io/badge/macOS%2015%2B-0.1.4-000?style=flat-square">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-not%20supported-555?style=flat-square">
   <img alt="license" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-000?style=flat-square">
 </p>
@@ -37,27 +37,27 @@ I made it for myself, to replace the two official apps on my computer with a sin
 **It is not a copy of WhatsApp or Telegram.** Several features are missing: some I left out to keep it light, others
 because I did not need them. If you need them, the official apps are still the right choice.
 
-The interface is in English; Italian is in the settings **(W)**. On the Mac it is still in Italian only.
+The interface is in English; Italian is in the settings.
 
 ## What it does
 
-It holds for both services and both systems, unless noted. **(W)** means Windows only, for now.
+It holds for both services and both systems, unless noted.
 
 | Yes | No |
 |---|---|
 | Private chats and groups, Telegram channels, Telegram groups split into topics | Calls and video calls |
 | Writing, replying, forwarding, reacting, editing, deleting (for you or for everyone) | Creating groups |
 | Photos, GIFs, videos and video messages, shown in the app; documents; sending files | Recording video messages |
-| Voice messages and audio, also at 1.5× and 2×; recording voice messages | Anything marked **(W)**, on the Mac |
-| Stickers, also animated, to see and send **(W)**. On WhatsApp: favourites, recent ones and those seen in chats | WhatsApp sticker packs installed on the phone |
-| Emoji panel with search; small, medium or large text **(W)** | Polls in Telegram private chats: Telegram does not allow them |
-| Polls: creating them, voting, changing or retracting the vote **(W)** | Voting on Telegram as an anonymous admin: Telegram does not allow it |
-| Search in chats; starting a chat from your contacts or a phone number, and finding Telegram users, groups and channels **(W)** | Pictures of the people found |
-| Joining public Telegram groups and channels **(W)**; leaving a group, deleting a chat | Joining from an invite link |
-| Links open in the browser; copying even a piece of a message | Locations and contacts: only a note that they are there |
-| Pinning messages and chats, archiving, muting, marking as unread | WhatsApp statuses and channels |
-| History back to the first message, drafts, read marks | Telegram secret chats |
-| System notifications, also with the window closed | "View once": it opens only on the phone |
+| Voice messages and audio, also at 1.5× and 2×; recording voice messages | WhatsApp sticker packs installed on the phone |
+| Stickers, also animated, to see and send. On WhatsApp: favourites, recent ones and those seen in chats | Polls in Telegram private chats: Telegram does not allow them |
+| Emoji panel with search; small, medium or large text | Voting on Telegram as an anonymous admin: Telegram does not allow it |
+| Polls: creating them, voting, changing or retracting the vote | Pictures of the people found |
+| Search in chats; starting a chat from your contacts or a phone number, and finding Telegram users, groups and channels | Joining from an invite link |
+| Joining public Telegram groups and channels; leaving a group, deleting a chat | Locations and contacts: only a note that they are there |
+| Links open in the browser; copying even a piece of a message | WhatsApp statuses and channels |
+| Pinning messages and chats, archiving, muting, marking as unread | Telegram secret chats |
+| History back to the first message, drafts, read marks | "View once": it opens only on the phone |
+| System notifications, also with the window closed | |
 
 Forwarding works only within the same service. For WhatsApp you see the history sent by the phone, which may be
 incomplete; some old photos and videos are no longer available.
@@ -79,7 +79,7 @@ incomplete; some old photos and videos are no longer available.
   </tr>
 </table>
 
-Taken from 0.1.4 on Windows, with made-up contacts and messages.
+Taken from 0.1.4 on Windows, with made-up contacts and messages. On the Mac the window is the same.
 
 ## How much it weighs
 
@@ -109,7 +109,8 @@ chats (`python prove/peso.py`). The two official apps were not measured in use.
 The two tables cannot be compared: the made-up chats do without the real Telegram library.
 
 How to read it:
-- THE CHAT and Telegram were read for one minute, shortly after start: Telegram's CPU includes its startup work. WhatsApp was
+- in use it was measured on 30 and 31 December 2026, and the higher figures are shown;
+- at rest THE CHAT and Telegram were read for one minute, shortly after start: Telegram's CPU includes its startup work. WhatsApp was
   read once, a couple of minutes after opening its window;
 - the CPU depends on how much your chats move: with no news coming in, THE CHAT stays at 0%;
 - these are figures at rest: chats full of photos weigh more, for every app. In THE CHAT, scrolling through 40 stickers adds
@@ -119,24 +120,44 @@ How to read it:
 
 ### Mac
 
-THE CHAT 0.1.2 measured on 27 December 2026 (M5, macOS 27): the window only, 1280×760 on a non-Retina display, with made-up chats.
+**At rest.** All three apps together, for 22 minutes on 31 December 2026, on the same Mac (M5, 16 GB, macOS 27, non-Retina display),
+with my real accounts connected, the windows open and left alone. THE CHAT keeps **both** services connected.
 
-| Mac | THE CHAT 0.1.2 |
-|---|---|
-| Memory, at rest and after use | **23 MB**, 28 at most |
-| CPU, of one core, at rest | **0.5%** |
-| CPU, of one core, while scrolling | 25% |
-| Disk space of the program | **67 MB** |
+| Mac, at rest | THE CHAT 0.1.4 | WhatsApp 26.49.75 | Telegram 13.3.0 |
+|---|---|---|---|
+| Memory, all processes | **53 MB** | 209 MB | 141 MB |
+| Processes | 3 | **2** | 4 to 7 |
+| CPU, of one core | 0.6% | 0.3% | **0.2%** |
+| Disk space of the program | **68 MB** | 718 MB | 180 MB |
 
-The engine and the WhatsApp bridge are two separate processes, not counted here. Memory is read with macOS `footprint`, which
-does not count like Windows: the two tables cannot be compared.
+**In use.** The same forty seconds as on Windows, with made-up chats (`python3.13 prove/peso.py`). The two official apps were not
+measured in use.
+
+| Mac, THE CHAT 0.1.4 | Before | In use | Right after |
+|---|---|---|---|
+| Memory, all processes | 44 MB | up to 56 MB | 46 MB |
+| CPU, of one core | 0.3% | 5% on average | 0.3% |
+| Video card memory | 0 MB | 0 MB | 0 MB |
+
+The two tables cannot be compared: the made-up chats do without the real Telegram library.
+
+How to read it:
+- at rest the apps were read every minute, from shortly after start, and the table shows the median. THE CHAT stayed between 53 and
+  54 MB, WhatsApp between 209 and 233, Telegram between 60 and 179;
+- the official apps change from day to day: on 27 December, after 22 minutes, WhatsApp had 253 MB and Telegram 231;
+- at rest THE CHAT uses a little more CPU than the other two;
+- of its 53 MB, 23 are the window, 11 the engine with Telegram and 19 the WhatsApp bridge;
+- in use it was measured twice on 31 December 2026, and the higher figures are shown;
+- on a Retina display the window weighs more, because there are four times as many pixels to draw;
+- memory is read with macOS `footprint`, which does not count like Windows: the tables of the two systems cannot be compared;
+- the official apps do more, and part of their weight comes from that.
 
 ## Installing it
 
 | System | What to download | Version |
 |---|---|---|
 | **Windows** 11 | [`THE-CHAT-0.1.4-installa.exe`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.4), or `-portatile.zip` | 0.1.4 |
-| **macOS** 15 or later, Apple Silicon | [`THE-CHAT-0.1.2-mac.zip`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.2) | 0.1.2 |
+| **macOS** 15 or later, Apple Silicon | [`THE-CHAT-0.1.4-mac.zip`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.4) | 0.1.4 |
 | **Linux**, Macs with an Intel processor | — | Not supported |
 
 ### Windows
@@ -149,12 +170,12 @@ The executables are not signed: Windows may show a warning the first time.
 
 ### Mac
 
-1. Extract `THE-CHAT-0.1.2-mac.zip` and move `THE CHAT.app` to Applications.
+1. Extract `THE-CHAT-0.1.4-mac.zip` and move `THE CHAT.app` to Applications.
 2. Open it. It is not notarized by Apple, so macOS blocks it the first time: go to System Settings → Privacy & Security and
    press "Open Anyway".
 3. When macOS asks, allow notifications and, if you record voice messages, the microphone.
 
-On the Mac, voice recording has only been tested with a fake microphone so far.
+So far the app has only been run on macOS 27, and voice recording only tested with a fake microphone.
 
 ### Connecting your accounts
 
@@ -171,6 +192,9 @@ It stays on your PC, in the `data` folder next to the program; on the Mac in `~/
 archives are encrypted, with keys protected by your Windows account or by the Mac Keychain: this protects them from people who
 do not log in as you, not from programs running as you. Downloaded photos and files are not encrypted, and neither is the action
 log, which holds chat names but not messages. No server of mine, no statistics: the app talks only to WhatsApp and Telegram.
+
+While it is on, the app answers on a port reachable only from this computer, and only to the programs of your account: the window and the
+terminal have a key that the other users of the computer cannot read. What the terminal can do is limited by its switches, in the settings.
 
 ## From the terminal
 
@@ -210,16 +234,18 @@ python strumenti/schermate.py        # the screenshots of this page
 python strumenti/pacco.py            # installer and zip, in target/pacco
 ```
 
-**Mac.** The code is in the `macos` branch, with the same window as Windows plus what macOS needs. You need Xcode and [Homebrew](https://brew.sh):
+**Mac.** The window is the same as on Windows, plus what macOS needs. You need Xcode and [Homebrew](https://brew.sh):
 
 ```
-git clone -b macos https://github.com/Z0CC0/THE-CHAT && cd THE-CHAT
+git clone https://github.com/Z0CC0/THE-CHAT && cd THE-CHAT
 brew install rust go cmake openssl@3 python@3.13
 sh strumenti/tdlib-mac.sh /tmp/td    # once: builds TDLib, about twenty minutes
 macos/costruisci.sh finta installa   # the app in Applications, plus the fake services for the tests
 python3.13 prove/due.py              # both services together
 python3.13 prove/finestra.py         # the window, off screen
 ```
+
+The tests listed for Windows run here too, except `scelta.py`. Those of the window need the Python package Pillow.
 
 An app built on your own Mac opens with a click. It is not notarized by Apple: copied to another Mac, it must be allowed in
 System Settings → Privacy & Security.

@@ -3,6 +3,7 @@
    Gira in una stazione di Windows sua, con appunti suoi: quelli della persona non si toccano."""
 import ctypes, http.client, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 from PIL import Image
+from chiave import testata
 
 STAZIONE = """import ctypes
 u = ctypes.WinDLL('user32'); u.GetProcessWindowStation.restype = ctypes.c_void_p
@@ -44,7 +45,7 @@ def ok(cosa, vero, visto=""):
     if not vero: male.append(cosa)
 def http_(via, corpo):
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=20)
-    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json"}); return json.loads(c.getresponse().read())
+    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json", **testata(T / "data")}); return json.loads(c.getresponse().read())
 def comando(id, **p): r = http_("/commands", {"id": id, "params": p, "finestra": True}); assert r["ok"], r
 FRASE = "Una frase abbastanza lunga da andare a capo da sola quando il fumetto arriva alla larghezza massima, quindi al sessanta per cento dello spazio disponibile."
 # a 1280x760: dove comincia FRASE, e quanto sono sotto la seconda e la terza riga

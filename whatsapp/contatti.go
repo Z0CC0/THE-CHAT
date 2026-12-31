@@ -45,7 +45,7 @@ func (p *Ponte) cercaContatti(q string, quanti int) (O, error) {
 		return nil, Guasto{401, "WhatsApp non è collegato: si entra dalla finestra"}
 	}
 	parole, n := strings.Fields(liscia(q)), cifre(q)
-	r, e := db.QueryContext(sfondo, "select their_jid, coalesce(full_name,''), coalesce(first_name,'') from whatsmeow_contacts where coalesce(full_name,'')<>'' or coalesce(first_name,'')<>''")
+	r, e := db.QueryContext(sfondo, `select c.their_jid, coalesce(c.full_name,''), coalesce(c.first_name,''), coalesce(m.pn,'') from whatsmeow_contacts c left join whatsmeow_lid_map m on c.their_jid like '%@lid' and m.lid=replace(c.their_jid,'@lid','') where coalesce(c.full_name,'')<>'' or coalesce(c.first_name,'')<>''`)
 	if e != nil {
 		return nil, e
 	}
@@ -55,28 +55,26 @@ func (p *Ponte) cercaContatti(q string, quanti int) (O, error) {
 	}
 	var v []persona
 	for r.Next() {
-		var jid, nome, primo string
-		if r.Scan(&jid, &nome, &primo) != nil {
+		var jid, nome, primo, suo string
+		if r.Scan(&jid, &nome, &primo, &suo) != nil {
 			continue
 		}
 		if nome == "" {
 			nome = primo
 		}
 		j, e := types.ParseJID(jid)
+		if e == nil && nascosto(j) && suo != "" { // salvata con l'indirizzo nascosto: vale il numero, se si conosce
+			j = types.NewJID(suo, types.DefaultUserServer)
+		}
 		if e != nil || !numero(j) && !nascosto(j) || !comincia(nome, parole) && !(len(n) > 2 && numero(j) && strings.Contains(j.User, n)) {
 			continue
 		}
 		v = append(v, persona{j, nome})
 	}
 	r.Close()
-	// la stessa persona puo' esserci col numero e con l'indirizzo nascosto: vale il numero
+	// la stessa persona puo' esserci col numero e con l'indirizzo nascosto
 	visti, k := map[types.JID]bool{}, 0
 	for _, x := range v {
-		if nascosto(x.j) {
-			if a, _ := cli.Store.LIDs.GetPNForLID(sfondo, x.j); !a.IsEmpty() {
-				x.j = a.ToNonAD()
-			}
-		}
 		if !visti[x.j] {
 			visti[x.j] = true
 			v[k] = x
@@ -139,7 +137,13 @@ func (p *Ponte) apriContatto(jid string, puo bool) (O, error) {
 	}
 	var alt types.JID
 	if !noto && numero(j) {
-		if c, _ := cli.Store.Contacts.GetContact(sfondo, j); c.FullName == "" && c.FirstName == "" {
+		inRubrica := func(j types.JID) bool {
+			c, _ := cli.Store.Contacts.GetContact(sfondo, j)
+			return c.FullName != "" || c.FirstName != ""
+		}
+		if a, _ := cli.Store.LIDs.GetLIDForPN(sfondo, j); !a.IsEmpty() && inRubrica(a.ToNonAD()) { // salvato con l'indirizzo nascosto: e' in rubrica anche lui
+			alt = a.ToNonAD()
+		} else if !inRubrica(j) {
 			if !puo {
 				return nil, Guasto{403, "questo numero non è in rubrica, e cercarlo dal terminale è spento: serve l'interruttore ai_invia"}
 			}

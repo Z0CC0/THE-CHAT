@@ -11,7 +11,7 @@ component Segno inherits Rectangle {
     callback premuto();
     border-radius: Tema.raggio;
     background: tocco.pressed ? Tema.velo-14 : tocco.has-hover || root.acceso ? Tema.velo-10 : transparent;
-    Text { width: 100%; height: 100%; text: root.segno; font-family: "Segoe UI Emoji"; font-size: root.grande * Tema.k; horizontal-alignment: center; vertical-alignment: center; }
+    Text { width: 100%; height: 100%; text: root.segno; font-family: Stato.carattere-emoji; font-size: root.grande * Tema.k; horizontal-alignment: center; vertical-alignment: center; }
     tocco := TouchArea { mouse-cursor: pointer; clicked => { root.premuto(); } }
     accessible-role: button;
     accessible-label: root.segno;

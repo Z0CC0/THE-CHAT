@@ -334,6 +334,12 @@ fn motore(io: &mut Io, metodo: &str, via: &str, corpo: Option<Object>) -> Result
         Err(Muto::Porta(v)) => return Err(CommandError::new(format!("THECHAT_PORT: given {}, accepted: a port from 1 to 65535", jv(&v.into())))),
         Err(Muto::Spento) => return Err(e8("the engine is off: start it with thechat-engine", None)),
         Err(Muto::Altro) => return Err(e8("on the port of the engine there is another program: choose another one with THECHAT_PORT", None)),
+        Err(Muto::Estraneo(sua)) => {
+            // lo dice uno sconosciuto: solo una riga, senza sequenze che il terminale eseguirebbe
+            let (sua, mia): (String, _) = (sua.chars().filter(|c| !c.is_control()).collect(), dati::cartella(None).display().to_string());
+            return Err(if sua.is_empty() || sua == mia { e8("the engine that is on does not recognize this terminal: it is of another user or of another version; turn it off, or choose another port with THECHAT_PORT", None) }
+                else { e8(&format!("the engine works on {sua}, not on {mia}: set THECHAT_DATA, or choose another port with THECHAT_PORT"), None) })
+        }
     };
     let saltati: Vec<&str> = a.get("skipped").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_str).collect();
     if !saltati.is_empty() { io.err(&format!("skipped, written by a newer version: {}", listing(&saltati))) }

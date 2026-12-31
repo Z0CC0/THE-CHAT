@@ -2,12 +2,14 @@
    python prove/figure.py [cartella per le foto]      serve `sh strumenti/costruisci.sh finta`, il Telegram finto che costruisce prove/prova.py, e Pillow."""
 import http.client, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 from PIL import Image
+from chiave import testata
 
 R = pathlib.Path(__file__).resolve().parent.parent
 T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-figure-"))
 FOTO = pathlib.Path(sys.argv[1]).resolve() if sys.argv[1:] else T
-PORTA, EXE = "8824", R / "target/release"
-AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"), "THECHAT_WAFINTA_QR": "0.3",
+MAC = sys.platform == "darwin"; E = "" if MAC else ".exe"; VOCE = f"THE CHAT prova {os.getpid()}"
+PORTA, EXE = "8824", pathlib.Path(os.environ.get("THECHAT_ESEGUIBILI") or R / "target/release")
+AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug" / ("libtdjson.dylib" if MAC else "tdjson.dll")), "THECHAT_WHATSAPP": str(R / f"target/finta/wa-finta{E}"), "THECHAT_PORTACHIAVI": VOCE, "THECHAT_WAFINTA_QR": "0.3",
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl"), "THECHAT_FINTA_STICKER": str(R / "prove/sticker"), "THECHAT_WAFINTA_STICKER": str(R / "prove/sticker")}
 (T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
 male = []
@@ -17,7 +19,7 @@ def ok(cosa, vero, visto=""):
     if not vero: male.append(cosa)
 def http_(via, corpo):
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=20)
-    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json"}); return json.loads(c.getresponse().read())
+    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json", **testata(T / "data")}); return json.loads(c.getresponse().read())
 def prova(id, **p): return http_("/commands", {"id": id, "params": p, "finestra": True, "limit": 1000})
 def comando(id, **p): r = prova(id, **p); assert r["ok"], r; return r["results"][0]["data"]
 def righe(f): return [json.loads(x) for x in (T / f).read_text(encoding="utf-8").splitlines()] if (T / f).exists() else []
@@ -34,7 +36,7 @@ def finestra(*g):
     for x in g:
         if isinstance(x, int): ora += x
         else: fuori.append(f"{ora}:{x}"); ora += 60
-    detto = subprocess.run([str(EXE / "the-chat.exe"), "--gesti", ";".join(fuori + [f"{ora}:esci:"])], env=AMB, timeout=60, capture_output=True, text=True, encoding="utf-8").stdout
+    detto = subprocess.run([str(EXE / f"the-chat{E}"), "--gesti", ";".join(fuori + [f"{ora}:esci:"])], env=AMB, timeout=60, capture_output=True, text=True, encoding="utf-8").stdout
     return {n: json.loads(x) for n, x in (r.split(": ", 1) for r in detto.splitlines() if ": {" in r)}
 foto = lambda n: f"foto:{FOTO / n}.png"
 def pezzo(n, *dove): return Image.open(FOTO / f"{n}.png").convert("RGB").crop(dove)
@@ -122,7 +124,7 @@ def giro():
         i = json.loads((T / "data/settings.json").read_text("utf-8")); ok(f"si sceglie {quale}, e resta", i["testi"] == quale, i.get("testi"))
     ok("i testi crescono", len({pezzo(f"testi-{x}", *CHAT).tobytes() for x in ("piccolo", "medio", "grande")}) == 3)
 
-m = subprocess.Popen([str(EXE / "thechat-engine.exe")], env=AMB, stdout=subprocess.PIPE, text=True); m.stdout.readline()
+m = subprocess.Popen([str(EXE / f"thechat-engine{E}")], env=AMB, stdout=subprocess.PIPE, text=True); m.stdout.readline()
 try:
     for passo in ({"passo": "api", "api_id": "2", "api_hash": "0a" * 16}, {"passo": "telefono", "valore": "+39000"}, {"passo": "codice", "valore": "12345"}, {"passo": "password", "valore": "segreta"}):
         time.sleep(0.5); assert http_("/accesso", passo)["ok"]
@@ -130,6 +132,7 @@ try:
     giro()
 finally:
     m.kill(); m.wait()
+    if MAC: subprocess.run(["security", "delete-generic-password", "-s", VOCE], capture_output=True)
     if not male: time.sleep(0.5); shutil.rmtree(T, ignore_errors=True)
 print(f"\n{len(male)} errori, tracce in {T}" if male else "\ntutto OK")
 sys.exit(bool(male))

@@ -253,6 +253,11 @@ impl Mondo {
             "getStickerSet" => if r.get("set_id").and_then(Value::as_str) == Some("7000000000000000900") { Ok(o("stickerSet").with("title", "Forme").with("stickers", (30..78).map(|i| sticker(&self.scaricati, i)).collect::<Vec<_>>())) } else { Err((400, "STICKERSET_INVALID")) },
             "getStorageStatisticsFast" => Ok(o("storageStatisticsFast").with("files_size", self.scaricati.len() as i64 * 1_500_000).with("file_count", self.scaricati.len()).with("database_size", 2_000_000i64)),
             "optimizeStorage" => {
+                // come TDLib: un nome che non conosce fa rifiutare tutta la richiesta
+                const TIPI: [&str; 18] = ["Animation", "Audio", "Document", "LivePhotoVideo", "Photo", "PhotoStory", "SelfDestructingLivePhotoVideo", "SelfDestructingPhoto", "SelfDestructingVideo", "SelfDestructingVideoNote", "SelfDestructingVoiceNote", "Sticker", "Thumbnail", "Unknown", "Video", "VideoNote", "VideoStory", "VoiceNote"];
+                if r.get("file_types").and_then(Value::as_list).unwrap_or(&[]).iter().filter_map(Value::as_object).any(|t| !t.get("@type").and_then(Value::as_str).and_then(|t| t.strip_prefix("fileType")).is_some_and(|t| TIPI.contains(&t))) {
+                    return Err((400, "Failed to parse JSON object as TDLib request: Unknown class"))
+                }
                 // chi e' escluso tiene i suoi; dei documenti (12, 13) si occupa solo chi li nomina
                 let tutti = r.get("file_types").and_then(Value::as_list).is_some_and(|v| v.iter().filter_map(Value::as_object).any(|t| t.get("@type").and_then(Value::as_str) == Some("fileTypeDocument")));
                 let salva = r.get("exclude_chat_ids").and_then(Value::as_list).and_then(|v| v.first()?.as_integer()).unwrap_or(0);

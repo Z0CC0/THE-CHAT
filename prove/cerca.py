@@ -2,12 +2,14 @@
    python prove/cerca.py [cartella per le foto]      serve `sh strumenti/costruisci.sh finta`, il Telegram finto che costruisce prove/prova.py, e Pillow."""
 import http.client, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 from PIL import Image
+from chiave import testata
 
 R = pathlib.Path(__file__).resolve().parent.parent
 T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-cerca-"))
 FOTO = pathlib.Path(sys.argv[1]).resolve() if sys.argv[1:] else T
-PORTA, EXE = "8826", R / "target/release"
-AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug/tdjson.dll"), "THECHAT_WHATSAPP": str(R / "target/finta/wa-finta.exe"), "THECHAT_WAFINTA_QR": "0.3",
+MAC = sys.platform == "darwin"; E = "" if MAC else ".exe"; VOCE = f"THE CHAT prova {os.getpid()}"
+PORTA, EXE = "8826", pathlib.Path(os.environ.get("THECHAT_ESEGUIBILI") or R / "target/release")
+AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug" / ("libtdjson.dylib" if MAC else "tdjson.dll")), "THECHAT_WHATSAPP": str(R / f"target/finta/wa-finta{E}"), "THECHAT_PORTACHIAVI": VOCE, "THECHAT_WAFINTA_QR": "0.3",
        "THECHAT_FINTA_LOG": str(T / "telegram.jsonl"), "THECHAT_WAFINTA_LOG": str(T / "whatsapp.jsonl"), "THECHAT_AVVISI": str(T / "avvisi.jsonl")}
 (T / "data").mkdir(); (T / "data/settings.json").write_text('{"schema": 1}')   # impostazioni di prima delle due lingue: parla italiano
 male = []
@@ -17,7 +19,7 @@ def ok(cosa, vero, visto=""):
     if not vero: male.append(cosa)
 def http_(via, corpo):
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=20)
-    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json"}); return json.loads(c.getresponse().read())
+    c.request("POST", via, json.dumps(corpo), {"Content-Type": "application/json", **testata(T / "data")}); return json.loads(c.getresponse().read())
 def prova(id, **p): return http_("/commands", {"id": id, "params": p, "finestra": True, "limit": 1000})
 def comando(id, **p): r = prova(id, **p); assert r["ok"], r; return r["results"][0]["data"]
 def righe(f): return [json.loads(x) for x in (T / f).read_text(encoding="utf-8").splitlines()] if (T / f).exists() else []
@@ -34,7 +36,7 @@ def finestra(*g):
     for x in g:
         if isinstance(x, int): ora += x
         else: fuori.append(f"{ora}:{x}"); ora += 60
-    detto = subprocess.run([str(EXE / "the-chat.exe"), "--gesti", ";".join(fuori + [f"{ora}:esci:"])], env=AMB, timeout=60, capture_output=True, text=True, encoding="utf-8").stdout
+    detto = subprocess.run([str(EXE / f"the-chat{E}"), "--gesti", ";".join(fuori + [f"{ora}:esci:"])], env=AMB, timeout=60, capture_output=True, text=True, encoding="utf-8").stdout
     return {n: json.loads(x) for n, x in (r.split(": ", 1) for r in detto.splitlines() if ": {" in r)}
 foto = lambda n: f"foto:{FOTO / n}.png"
 def pezzo(n, *dove): return Image.open(FOTO / f"{n}.png").convert("RGB").crop(dove)
@@ -86,7 +88,7 @@ def giro():
 
     # ---- chi aspettava se n'e' andato: la chat da aprire resta per la finestra dopo
     c = http.client.HTTPConnection("127.0.0.1", int(PORTA), timeout=5); r = http_("/attendi", {"revisione": -1})["revisione"]
-    c.request("POST", "/attendi", json.dumps({"revisione": r}), {"Content-Type": "application/json"}); time.sleep(0.3); c.close()
+    c.request("POST", "/attendi", json.dumps({"revisione": r}), {"Content-Type": "application/json", **testata(T / "data")}); time.sleep(0.3); c.close()
     comando("contatti.apri", contatto="5"); time.sleep(0.3); a = http_("/attendi", {"revisione": -1})["apri"]; ok("la chat da aprire non si perde con la finestra chiusa", a == 5, a)
 
     # ---- WhatsApp: la rubrica, che e' sul PC
@@ -97,7 +99,9 @@ def giro():
     v = cerca("rub", "whatsapp"); ok("chi non ne ha una, una volta sola", [(x["chat"], x["sotto"]) for x in v] == [(None, "+390000000021"), (None, "+390000000022")], v)
     ok("senza accento, per cognome e nome, o per numero", nomi(cerca("niccolo", "whatsapp")) == nomi(cerca("rubrica nic", "whatsapp")) == nomi(cerca("0000 0021", "whatsapp")) == ["Niccolò Rubrica"])
     ok("a meta' parola no", cerca("ubrica", "whatsapp") == [])
+    ok("chi e' salvato solo con l'indirizzo nascosto si trova anche per numero", all([(x["nome"], x["sotto"]) for x in cerca(t, "whatsapp")] == [("Piero Nascosto", "+390000000007")] for t in ("piero", "+39 000 000 0007")), cerca("+39 000 000 0007", "whatsapp"))
     ok("per chi e' in rubrica non si chiede niente a WhatsApp", not [x for x in righe("whatsapp.jsonl") if x[0] == "numero"])
+    r = http_("/commands", {"id": "contatti.apri", "params": {"contatto": cerca("piero", "whatsapp")[0]["id"]}}); ok("e si apre col suo nome, anche dal terminale, senza chiedere niente a WhatsApp", r["ok"] and "Piero Nascosto" in json.dumps(r) and not [x for x in righe("whatsapp.jsonl") if x[0] == "numero"], r)
     chiesti = lambda: [x[1] for x in righe("whatsapp.jsonl") if x[0] == "numero"]
     v = cerca("100 000 0099", "whatsapp"); ok("un numero fuori dalla rubrica si propone, col prefisso proprio, senza controllarlo", [(x["nome"], x["contatto"]) for x in v] == [("+391000000099", False)] and chiesti() == [], (v, chiesti()))
     r = http_("/commands", {"id": "contatti.apri", "params": {"contatto": v[0]["id"]}}); ok("dal terminale non si controlla", not r["ok"] and "ai_invia" in r["error"] and chiesti() == [], r)
@@ -122,7 +126,7 @@ def giro():
 
 def accendi():
     global m
-    m = subprocess.Popen([str(EXE / "thechat-engine.exe")], env=AMB, stdout=subprocess.PIPE, text=True); m.stdout.readline()
+    m = subprocess.Popen([str(EXE / f"thechat-engine{E}")], env=AMB, stdout=subprocess.PIPE, text=True); m.stdout.readline()
 def riaccendi(): m.kill(); m.wait(); time.sleep(0.8); accendi(); time.sleep(1); [(http_("/accesso", p), time.sleep(0.5)) for p in ENTRA[1:]]
 ENTRA = ({"passo": "api", "api_id": "2", "api_hash": "0a" * 16}, {"passo": "telefono", "valore": "+39000"}, {"passo": "codice", "valore": "12345"}, {"passo": "password", "valore": "segreta"})
 accendi()
@@ -133,6 +137,7 @@ try:
     giro()
 finally:
     m.kill(); m.wait()
+    if MAC: subprocess.run(["security", "delete-generic-password", "-s", VOCE], capture_output=True)
     if not male: time.sleep(0.5); shutil.rmtree(T, ignore_errors=True)
 print(f"\n{len(male)} errori, tracce in {T}" if male else "\ntutto OK")
 sys.exit(bool(male))
