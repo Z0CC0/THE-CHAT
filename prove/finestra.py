@@ -174,6 +174,7 @@ def giro():
         for che, nome in ((3, "uno screenshot"), (2, "un'immagine PNG")):
             f.fai(f"copia:{che},{T / 'mare.jpg'}", "menu:v"); f.aspetta(f"{nome} incollato", lambda s: "immagine incollata" in s["sopra"]); f.fai(f"tasti:incollato{che}", "invio:")
             f.aspetta("e mandato", lambda s: s["sopra"] == "" and trova(s, f"incollato{che}")); ok("come foto", "inputMessagePhoto" in ultimo() and "registrati/immagine-" in ultimo(), ultimo())
+        f.fai("rispondi:", "menu:v"); f.aspetta("rispondendo, la risposta resta", lambda s: s["sopra"].startswith("Rispondi a: ") and "immagine incollata" in s["sopra"]); f.fai("invio:"); f.aspetta("mandata", lambda s: s["sopra"] == ""); ok("come risposta", mandato("telegram.jsonl", "sendMessage")[-1].get("reply_to"), ultimo())
         f.fai(f"copia:1,{T / 'gita.pdf'}", "menu:v"); f.aspetta("un file copiato dal Finder", lambda s: "gita.pdf" in s["sopra"]); f.fai("tasti:ecco il pdf", "invio:"); f.aspetta("mandato", lambda s: s["sopra"] == ""); ok("come documento, l'originale", "inputMessageDocument" in ultimo() and str(T / "gita.pdf") in ultimo(), ultimo())
     # lo scorrimento: tanti messaggi, poi si legge piu' su mentre ne arrivano
     for n in range(60): finestra("messaggi.invia", chat="Marta Prova", testo=f"riga {n}")

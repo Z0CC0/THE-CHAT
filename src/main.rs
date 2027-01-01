@@ -50,7 +50,11 @@ struct Atteso { id: i64, fine: Fine, giro: i64, visto: bool }
 
 /// Cio' che si sta facendo sopra la casella.
 #[derive(Clone, PartialEq)]
-enum Sopra { Niente, Rispondi(i64), Modifica(i64), File(String) }
+enum Sopra { Niente, Rispondi(i64), Modifica(i64), /** e a quale messaggio risponde */ File(String, Option<i64>) }
+impl Sopra {
+    fn file(&self) -> Option<&str> { if let Sopra::File(f, _) = self { Some(f) } else { None } }
+    fn risposta(&self) -> Option<i64> { match self { Sopra::Rispondi(a) => Some(*a), Sopra::File(_, a) => *a, _ => None } }
+}
 
 /// Cio' che c'e' negli appunti, per la casella.
 enum Copiato {
@@ -941,26 +945,31 @@ impl Finestra {
     fn metti_sopra(&mut self, ui: &Principale, sopra: Sopra) {
         let s = ui.global::<Stato>();
         let breve = |id: i64| self.messaggi.iter().find(|m| m.id == id.to_string().as_str()).map(|m| m.testo.replace('\n', " ")).unwrap_or_default();
-        s.set_sopra_ha_foto(false);
-        if let Sopra::File(f) = &sopra {
+        let prima = self.sopra.file().map(str::to_owned);
+        if prima.as_deref() != sopra.file() { s.set_sopra_ha_foto(false) }
+        if let Some(f) = sopra.file().filter(|f| prima.as_deref() != Some(*f)) {
             // l'anteprima di una foto da mandare
-            let f = f.clone();
+            let f = f.to_owned();
             std::thread::spawn(move || if let Some(p) = rimpicciolita(Path::new(&f), 240) {
-                let _ = slint::invoke_from_event_loop(move || { con(|x, ui| if x.sopra == Sopra::File(f) { let s = ui.global::<Stato>(); s.set_sopra_foto(slint::Image::from_rgba8(p)); s.set_sopra_ha_foto(true) }); });
+                let _ = slint::invoke_from_event_loop(move || { con(|x, ui| if x.sopra.file() == Some(&f) { let s = ui.global::<Stato>(); s.set_sopra_foto(slint::Image::from_rgba8(p)); s.set_sopra_ha_foto(true) }); });
             });
         }
         s.set_sopra_modifica(matches!(sopra, Sopra::Modifica(_)));
+        s.set_sopra_due(matches!(sopra, Sopra::File(_, Some(_))));
         s.set_sopra_casella(match &sopra {
             Sopra::Niente => String::new(),
             Sopra::Rispondi(id) => trf!("Rispondi a: {}", breve(*id)),
             Sopra::Modifica(id) => trf!("Modifica: {}", breve(*id)),
-            Sopra::File(f) => trf!("Allegato: {} · {}", if incollata(f) { tr("immagine incollata").into() } else { Path::new(f).file_name().unwrap_or_default().to_string_lossy() }, quanto_pesa(std::fs::metadata(f).map_or(0, |m| m.len() as i64))),
+            Sopra::File(f, a) => a.map_or(String::new(), |a| trf!("Rispondi a: {}", breve(a)) + "\n") + &trf!("Allegato: {} · {}", if incollata(f) { tr("immagine incollata").into() } else { Path::new(f).file_name().unwrap_or_default().to_string_lossy() }, quanto_pesa(std::fs::metadata(f).map_or(0, |m| m.len() as i64))),
         }.into());
         if matches!(self.sopra, Sopra::Modifica(_)) && !matches!(sopra, Sopra::Modifica(_)) { s.set_bozza(self.bozza_nota.as_str().into()) }
-        let prima = std::mem::replace(&mut self.sopra, sopra);
+        self.sopra = sopra;
         // un'immagine incollata e poi tolta non serve piu'
-        if let Sopra::File(f) = &prima { if prima != self.sopra && incollata(f) { let _ = std::fs::remove_file(f); } }
+        if let Some(f) = prima.filter(|f| self.sopra.file() != Some(f) && incollata(f)) { let _ = std::fs::remove_file(f); }
     }
+
+    /// Chi stava rispondendo risponde con il file.
+    fn allega(&mut self, ui: &Principale, file: String) { self.metti_sopra(ui, Sopra::File(file, self.sopra.risposta())) }
 
     /// Ctrl+V nella casella: un'immagine o un file copiati diventano l'allegato. Falso se tocca alla casella.
     fn incolla(&mut self, ui: &Principale) -> bool {
@@ -977,19 +986,19 @@ impl Finestra {
             Copiato::Immagine(i) => in_png(&i).and_then(|b| salva_incollata(Some(i), b)),
             Copiato::Altro => None,
         };
-        match file { Some(f) => self.metti_sopra(ui, Sopra::File(f)), None => self.dice(ui, tr("L'immagine copiata non si riesce a leggere.")) }
+        match file { Some(f) => self.allega(ui, f), None => self.dice(ui, tr("L'immagine copiata non si riesce a leggere.")) }
         true
     }
 
     fn invia(&mut self, ui: &Principale, testo: &str) {
         let testo = testo.trim().to_string();
-        if self.giro.chat == 0 || (testo.is_empty() && !matches!(self.sopra, Sopra::File(_))) { return }
+        if self.giro.chat == 0 || (testo.is_empty() && self.sopra.file().is_none()) { return }
         let p = self.qui().with("testo", testo.as_str());
         let (id, p) = match std::mem::replace(&mut self.sopra, Sopra::Niente) {
             Sopra::Niente => ("messaggi.invia", p),
             Sopra::Rispondi(a) => ("messaggi.invia", p.with("risponde_a", a)),
             Sopra::Modifica(m) => ("messaggi.modifica", p.with("messaggio", m)),
-            Sopra::File(f) => ("messaggi.invia", p.with("file", f)),
+            Sopra::File(f, a) => { let p = p.with("file", f); ("messaggi.invia", if let Some(a) = a { p.with("risponde_a", a) } else { p }) }
         };
         let (s, chat) = (ui.global::<Stato>(), (self.giro.chat, self.giro.argomento));
         s.set_sopra_casella("".into());
@@ -1018,7 +1027,7 @@ impl Finestra {
     fn su_messaggio(&mut self, ui: &Principale, id: i64, cosa: &str) {
         let p = || Object::new().with("chat", id_chat(self.giro.chat)).with("messaggio", id);
         match cosa {
-            "rispondi" => self.metti_sopra(ui, Sopra::Rispondi(id)),
+            "rispondi" => { let nuova = match self.sopra.file() { Some(f) => Sopra::File(f.to_owned(), Some(id)), None => Sopra::Rispondi(id) }; self.metti_sopra(ui, nuova) }
             "modifica" => {
                 let testo = self.messaggi.iter().find(|m| m.id == id.to_string().as_str()).map(|m| m.testo.clone()).unwrap_or_default();
                 self.salva_bozza(ui);
@@ -1601,9 +1610,10 @@ fn collega(ui: &Principale) {
         let p = Object::new().with("chat", id_chat(f.giro.chat)).with("messaggio", messaggio).with("a", id_chat(a));
         f.comando_e_poi("messaggi.inoltra", p, move |f, ui, r| if r.is_ok() && f.giro.chat != a { f.apri(ui, a, 0) });
     }); });
-    s.on_togli_sopra(|| { con(|f, ui| f.metti_sopra(ui, Sopra::Niente)); });
+    // tolto l'allegato, la risposta resta
+    s.on_togli_sopra(|| { con(|f, ui| { let resta = if let Sopra::File(_, Some(a)) = f.sopra { Sopra::Rispondi(a) } else { Sopra::Niente }; f.metti_sopra(ui, resta) }); });
     s.on_allega(|| { std::thread::spawn(|| if let Some(file) = sistema::scegli_file() {
-        let _ = slint::invoke_from_event_loop(move || { con(|f, ui| f.metti_sopra(ui, Sopra::File(file))); });
+        let _ = slint::invoke_from_event_loop(move || { con(|f, ui| f.allega(ui, file)); });
     }); });
     s.on_incolla(|| con(|f, ui| f.incolla(ui)).unwrap_or(false));
     s.on_piu_vecchi(|| { con(|f, ui| f.piu_vecchi(ui)); });

@@ -540,7 +540,7 @@ export component Conversazione inherits VerticalLayout {
     }
     // COSA SI STA FACENDO: rispondere, modificare, allegare
     if Stato.sopra-casella != "": Rectangle {
-        height: Stato.sopra-ha-foto ? 84px : 36px;
+        height: Stato.sopra-ha-foto ? 84px : Stato.sopra-due ? 56px : 36px;
         Rectangle { y: 0px; height: 1px; background: Tema.filo-pillola; }
         HorizontalLayout {
             padding-left: 20px;

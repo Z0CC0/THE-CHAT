@@ -6,6 +6,9 @@
 - Ctrl+V (Cmd+V on the Mac) in the message box attaches what you copied: a screenshot, an image or a file. The preview appears above the box,
   and what you write becomes the caption.
 
+### Fixed
+- Attaching a file while replying no longer loses the reply, and replying no longer removes the attachment.
+
 ## 0.1.5 — 2027-01-01 (Windows and Mac)
 
 ### Fixed
