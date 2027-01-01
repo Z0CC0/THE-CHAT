@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 — Unreleased
+
+### Added
+- Ctrl+V (Cmd+V on the Mac) in the message box attaches what you copied: a screenshot, an image or a file. The preview appears above the box,
+  and what you write becomes the caption.
+
 ## 0.1.5 — 2027-01-01 (Windows and Mac)
 
 ### Fixed

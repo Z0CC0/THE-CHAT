@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img alt="Windows version" src="https://img.shields.io/badge/Windows%2011-0.1.5-ff1f1f?style=flat-square">
-  <img alt="Mac version" src="https://img.shields.io/badge/macOS%2015%2B-0.1.5-000?style=flat-square">
+  <img alt="Windows version" src="https://img.shields.io/badge/Windows%2011-0.1.6-ff1f1f?style=flat-square">
+  <img alt="Mac version" src="https://img.shields.io/badge/macOS%2015%2B-0.1.6-000?style=flat-square">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-not%20supported-555?style=flat-square">
   <img alt="license" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-000?style=flat-square">
 </p>
@@ -47,7 +47,7 @@ It holds for both services and both systems, unless noted.
 |---|---|
 | Private chats and groups, Telegram channels, Telegram groups split into topics | Calls and video calls |
 | Writing, replying, forwarding, reacting, editing, deleting (for you or for everyone) | Creating groups |
-| Photos, GIFs, videos and video messages, shown in the app; documents; sending files | Recording video messages |
+| Photos, GIFs, videos and video messages, shown in the app; documents; sending files, also by pasting a screenshot, an image or a copied file | Recording video messages |
 | Voice messages and audio, also at 1.5× and 2×; recording voice messages | WhatsApp sticker packs installed on the phone |
 | Stickers, also animated, to see and send. On WhatsApp: favourites, recent ones and those seen in chats | Polls in Telegram private chats: Telegram does not allow them |
 | Emoji panel with search; small, medium or large text | Voting on Telegram as an anonymous admin: Telegram does not allow it |
@@ -156,21 +156,21 @@ How to read it:
 
 | System | What to download | Version |
 |---|---|---|
-| **Windows** 11 | [`THE-CHAT-0.1.5-installa.exe`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.5), or `-portatile.zip` | 0.1.5 |
-| **macOS** 15 or later, Apple Silicon | [`THE-CHAT-0.1.5-mac.zip`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.5) | 0.1.5 |
+| **Windows** 11 | [`THE-CHAT-0.1.6-installa.exe`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.6), or `-portatile.zip` | 0.1.6 |
+| **macOS** 15 or later, Apple Silicon | [`THE-CHAT-0.1.6-mac.zip`](https://github.com/Z0CC0/THE-CHAT/releases/tag/v0.1.6) | 0.1.6 |
 | **Linux**, Macs with an Intel processor | — | Not supported |
 
 ### Windows
 
-- **`THE-CHAT-0.1.5-installa.exe`**: installs it in `%LOCALAPPDATA%\Programs\THE CHAT`, with a shortcut on the desktop and in
+- **`THE-CHAT-0.1.6-installa.exe`**: installs it in `%LOCALAPPDATA%\Programs\THE CHAT`, with a shortcut on the desktop and in
   the Start menu. It does not ask for administrator rights.
-- **`THE-CHAT-0.1.5-portatile.zip`**: extract it wherever you like and open `THE CHAT.exe`.
+- **`THE-CHAT-0.1.6-portatile.zip`**: extract it wherever you like and open `THE CHAT.exe`.
 
 The executables are not signed: Windows may show a warning the first time.
 
 ### Mac
 
-1. Extract `THE-CHAT-0.1.5-mac.zip` and move `THE CHAT.app` to Applications.
+1. Extract `THE-CHAT-0.1.6-mac.zip` and move `THE CHAT.app` to Applications.
 2. Open it. It is not notarized by Apple, so macOS blocks it the first time: go to System Settings → Privacy & Security and
    press "Open Anyway".
 3. When macOS asks, allow notifications and, if you record voice messages, the microphone.
@@ -221,6 +221,7 @@ sh strumenti/costruisci.sh finta     # the app, plus the fake services for the t
 python prove/prova.py                # fake Telegram
 python prove/due.py                  # both services together
 python prove/scelta.py               # selecting text with the mouse
+python prove/incolla.py              # pasting screenshots, images and files
 python prove/audio.py                # voice messages, links and unread counts
 python prove/fissa.py                # pinned messages
 python prove/storia.py               # long history and reactions

@@ -97,6 +97,21 @@ msgstr "Cancel"
 msgid "Allega una foto o un file"
 msgstr "Attach a photo or a file"
 
+msgid "immagine incollata"
+msgstr "pasted image"
+
+msgid "Prima finisci la modifica."
+msgstr "Finish editing first."
+
+msgid "Le cartelle non si possono inviare."
+msgstr "Folders cannot be sent."
+
+msgid "Un file alla volta: ho preso il primo."
+msgstr "One file at a time: the first was taken."
+
+msgid "L'immagine copiata non si riesce a leggere."
+msgstr "The copied image cannot be read."
+
 msgid "Foto, file o sondaggio"
 msgstr "Photo, file or poll"
 

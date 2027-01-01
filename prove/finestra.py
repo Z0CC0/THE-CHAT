@@ -169,6 +169,12 @@ def giro():
     m = trova(s, "Il lago"); x, y = f.messaggio(m, "destro"); f.foto("8-menu"); f.fai("esc:"); f.messaggio(m, giu=100); f.aspetta("in grande", lambda s: s["visto"] and s["pronto"] and not s["video"]); f.foto("9-visore"); f.fai("esc:")
     f.fai(f"allega:{T / 'mare.jpg'}"); f.aspetta("l'allegato sopra la casella", lambda s: "mare.jpg" in s["sopra"]); f.fai("tasti:eccola", "invio:"); f.aspetta("mandato", lambda s: s["sopra"] == "" and trova(s, "eccola"))
     ok("come foto", any("inputMessagePhoto" in json.dumps(x) for x in mandato("telegram.jsonl", "sendMessage")))
+    if SLINT:   # copiati e incollati con Cmd+V: gli screenshot sono TIFF o PNG
+        ultimo = lambda: json.dumps(mandato("telegram.jsonl", "sendMessage")[-1:])
+        for che, nome in ((3, "uno screenshot"), (2, "un'immagine PNG")):
+            f.fai(f"copia:{che},{T / 'mare.jpg'}", "menu:v"); f.aspetta(f"{nome} incollato", lambda s: "immagine incollata" in s["sopra"]); f.fai(f"tasti:incollato{che}", "invio:")
+            f.aspetta("e mandato", lambda s: s["sopra"] == "" and trova(s, f"incollato{che}")); ok("come foto", "inputMessagePhoto" in ultimo() and "registrati/immagine-" in ultimo(), ultimo())
+        f.fai(f"copia:1,{T / 'gita.pdf'}", "menu:v"); f.aspetta("un file copiato dal Finder", lambda s: "gita.pdf" in s["sopra"]); f.fai("tasti:ecco il pdf", "invio:"); f.aspetta("mandato", lambda s: s["sopra"] == ""); ok("come documento, l'originale", "inputMessageDocument" in ultimo() and str(T / "gita.pdf") in ultimo(), ultimo())
     # lo scorrimento: tanti messaggi, poi si legge piu' su mentre ne arrivano
     for n in range(60): finestra("messaggi.invia", chat="Marta Prova", testo=f"riga {n}")
     f.aspetta("tanti messaggi: si resta in fondo", lambda s: s["messaggi"][-1]["testo"] == "riga 59" and len(s["messaggi"]) == 40); ok("proprio in fondo", f.scorre()["attaccata"] == "true", f.scorre())

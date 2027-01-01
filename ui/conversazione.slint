@@ -623,6 +623,8 @@ export component Conversazione inherits VerticalLayout {
                     }
                     key-pressed(t) => {
                         if t.modifiers.control && t.text == "c" && Stato.scelto != "" { Stato.copia-scelto += 1; return accept; }
+                        // un'immagine o un file copiati si allegano
+                        if (t.modifiers.control && !t.modifiers.alt && (t.text == "v" || t.text == "V")) || (t.modifiers.shift && t.text == Key.Insert) { if Stato.incolla() { return accept; } return reject; }
                         if t.text == Key.Escape && Stato.emoji-aperta { Stato.emoji-chiudi(); return accept; }
                         if t.text == Key.Return && !t.modifiers.shift { if Stato.emoji-aperta { Stato.emoji-chiudi(); } Stato.invia(self.text); return accept; }
                         return reject;

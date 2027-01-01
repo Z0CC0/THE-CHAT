@@ -1,6 +1,6 @@
 [package]
 name = "the-chat"
-version = "0.1.5"
+version = "0.1.6"
 description = "THE CHAT, WhatsApp and Telegram in one native window for Windows and Mac (Slint)"
 license-file = "LICENSE"
 edition = "2021"
@@ -29,7 +29,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "renderer-software", "raw-window-handle-06"] }
 png = "0.17"
-image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 qrcodegen = "1.8.0"
 opus-pure = "0.2"
 flate2 = "1"
@@ -44,7 +44,7 @@ skia-safe = { version = "0.157", default-features = false }
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
 raw-window-handle = "0.6"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_Media_Audio", "Win32_Media_MediaFoundation", "Win32_Security_Cryptography", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_Media_Audio", "Win32_Media_MediaFoundation", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # la finestra e' la stessa di Windows; winit serve per la cornice e i menu di macOS (`src/sistema_mac.rs`)

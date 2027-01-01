@@ -6,15 +6,17 @@ use std::process::{Command, Stdio};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::ComponentHandle;
 use windows::core::{w, HSTRING};
-use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND};
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HGLOBAL, HWND};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
-use windows::Win32::UI::Shell::{FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, ShellExecuteW, SIGDN_FILESYSPATH};
+use windows::Win32::UI::Shell::{DragQueryFileW, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, HDROP, ShellExecuteW, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, EVENT_SYSTEM_FOREGROUND, SW_RESTORE, SW_SHOWNORMAL, WINEVENT_OUTOFCONTEXT};
 
-use crate::Principale;
+use crate::{Copiato, Principale};
 
 const SENZA_CONSOLE: u32 = 0x0800_0000;
 
@@ -76,6 +78,49 @@ pub fn scegli_file() -> Option<String> {
         })();
         CoUninitialize();
         scelto.ok()
+    }
+}
+
+/// Cio' che e' stato copiato. Un file vince su tutto; il testo vince sull'immagine: Word ed Excel danno tutti e due.
+pub fn copiato() -> Copiato {
+    const DIB: u32 = 8;
+    const TESTO: u32 = 13;
+    const FILE: u32 = 15;
+    // SAFETY: gli appunti si chiudono sempre; cio' che danno resta loro, e si copia prima di chiuderli.
+    unsafe {
+        // un altro programma puo' tenerli aperti per un attimo
+        if !(0..10).any(|i| { if i > 0 { std::thread::sleep(std::time::Duration::from_millis(10)) } OpenClipboard(None).is_ok() }) { return Copiato::Altro }
+        let c_e = |f: u32| IsClipboardFormatAvailable(f).is_ok();
+        let dati = |f: u32| -> Option<Vec<u8>> {
+            let h = HGLOBAL(GetClipboardData(f).ok()?.0);
+            let p = GlobalLock(h) as *const u8;
+            if p.is_null() { return None }
+            let v = std::slice::from_raw_parts(p, GlobalSize(h)).to_vec();
+            let _ = GlobalUnlock(h);
+            Some(v)
+        };
+        let png = RegisterClipboardFormatW(w!("PNG"));
+        let mut grezza = None;
+        let mut cosa = Copiato::Altro;
+        if c_e(FILE) {
+            if let Ok(h) = GetClipboardData(FILE) {
+                let h = HDROP(h.0);
+                cosa = Copiato::File((0..DragQueryFileW(h, u32::MAX, None)).map(|i| {
+                    let mut nome = vec![0u16; DragQueryFileW(h, i, None) as usize + 1];
+                    let quanti = DragQueryFileW(h, i, Some(&mut nome)) as usize;
+                    String::from_utf16_lossy(&nome[..quanti])
+                }).collect());
+            }
+        } else if !c_e(TESTO) {
+            match dati(png).filter(|b| b.starts_with(b"\x89PNG")) { Some(b) => cosa = Copiato::Png(b), None => grezza = dati(DIB) }
+        }
+        let _ = CloseClipboard();
+        if let Some(b) = grezza {
+            // illeggibile: un PNG vuoto fa dire alla finestra che non si legge
+            let i = image::codecs::bmp::BmpDecoder::new_without_file_header(std::io::Cursor::new(b)).and_then(image::DynamicImage::from_decoder);
+            cosa = i.map_or(Copiato::Png(Vec::new()), Copiato::Immagine);
+        }
+        cosa
     }
 }
 

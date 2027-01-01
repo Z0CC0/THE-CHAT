@@ -14,7 +14,7 @@ use the_chat::json::{Object, Value};
 use the_chat::lingua::{self, tr};
 use the_chat::trf;
 
-use crate::{prove, Principale};
+use crate::{prove, Copiato, Principale};
 
 extern "C" {
     fn mac_parti(racconta: extern "C" fn(c_int, i64, i64), vista: *mut c_void, in_prova: bool);
@@ -34,6 +34,8 @@ extern "C" {
     fn mac_sito(u: *const c_char);
     fn mac_tasto(codice: c_int, testo: *const c_char, con: c_int);
     fn mac_come() -> c_int;
+    fn mac_copiato(dati: *mut *mut u8, quanti: *mut usize) -> c_int;
+    fn mac_copia(percorso: *const c_char, che: c_int);
     fn mac_appunti_finti();
     fn mac_appunti(visto: *mut i64) -> *mut c_char;
     fn free(p: *mut c_void);
@@ -201,6 +203,18 @@ pub fn togli_avvisi() { if !prove::in_prova() { unsafe { mac_togli_avvisi() } } 
 
 pub fn scegli_file() -> Option<String> { if prove::annota("scegli", "") { None } else { mio(unsafe { mac_scegli(std::ptr::null()) }) } }
 pub fn scegli_dove(nome: &str) -> Option<String> { if prove::annota("salva", nome) { None } else { mio(unsafe { mac_scegli(c(nome).as_ptr()) }) } }
+
+/// Cio' che e' stato copiato. Un file vince su tutto; il testo vince sull'immagine: Word ed Excel danno tutti e due.
+pub fn copiato() -> Copiato {
+    let (mut p, mut quanti) = (std::ptr::null_mut(), 0);
+    let che = unsafe { mac_copiato(&mut p, &mut quanti) };
+    if p.is_null() { return Copiato::Altro }
+    // SAFETY: `mac_copiato` ha dato `quanti` byte, da liberare.
+    let b = unsafe { let b = std::slice::from_raw_parts(p, quanti).to_vec(); free(p.cast()); b };
+    if che == 1 { Copiato::File(String::from_utf8_lossy(&b).lines().map(str::to_owned).collect()) } else { Copiato::Png(b) }
+}
+/// Per le prove: mette negli appunti finti un file (1), la sua immagine in PNG (2) o in TIFF (3).
+pub fn copia(p: &str, che: i32) { unsafe { mac_copia(c(p).as_ptr(), che) } }
 
 fn percorso(p: &Path) -> CString { c(p.as_os_str().as_bytes()) }
 fn nome(p: &Path) -> String { p.file_name().unwrap_or_default().to_string_lossy().into_owned() }

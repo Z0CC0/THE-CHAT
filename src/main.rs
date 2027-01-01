@@ -52,6 +52,17 @@ struct Atteso { id: i64, fine: Fine, giro: i64, visto: bool }
 #[derive(Clone, PartialEq)]
 enum Sopra { Niente, Rispondi(i64), Modifica(i64), File(String) }
 
+/// Cio' che c'e' negli appunti, per la casella.
+enum Copiato {
+    /// I percorsi, come li da' il sistema.
+    File(Vec<String>),
+    Png(Vec<u8>),
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    Immagine(image::DynamicImage),
+    /// Testo, o niente: ci pensa la casella.
+    Altro,
+}
+
 /// Cosa elenca la barra: le chat, le archiviate, o gli argomenti di un gruppo.
 #[derive(Clone, Copy, PartialEq)]
 enum Luogo { Chat, Archivio, Gruppo(i64) }
@@ -943,10 +954,31 @@ impl Finestra {
             Sopra::Niente => String::new(),
             Sopra::Rispondi(id) => trf!("Rispondi a: {}", breve(*id)),
             Sopra::Modifica(id) => trf!("Modifica: {}", breve(*id)),
-            Sopra::File(f) => trf!("Allegato: {} · {}", Path::new(f).file_name().unwrap_or_default().to_string_lossy(), quanto_pesa(std::fs::metadata(f).map_or(0, |m| m.len() as i64))),
+            Sopra::File(f) => trf!("Allegato: {} · {}", if incollata(f) { tr("immagine incollata").into() } else { Path::new(f).file_name().unwrap_or_default().to_string_lossy() }, quanto_pesa(std::fs::metadata(f).map_or(0, |m| m.len() as i64))),
         }.into());
         if matches!(self.sopra, Sopra::Modifica(_)) && !matches!(sopra, Sopra::Modifica(_)) { s.set_bozza(self.bozza_nota.as_str().into()) }
-        self.sopra = sopra;
+        let prima = std::mem::replace(&mut self.sopra, sopra);
+        // un'immagine incollata e poi tolta non serve piu'
+        if let Sopra::File(f) = &prima { if prima != self.sopra && incollata(f) { let _ = std::fs::remove_file(f); } }
+    }
+
+    /// Ctrl+V nella casella: un'immagine o un file copiati diventano l'allegato. Falso se tocca alla casella.
+    fn incolla(&mut self, ui: &Principale) -> bool {
+        let cosa = sistema::copiato();
+        if self.giro.chat == 0 || matches!(cosa, Copiato::Altro) { return false }
+        if matches!(self.sopra, Sopra::Modifica(_)) { self.dice(ui, tr("Prima finisci la modifica.")); return true }
+        let file = match cosa {
+            Copiato::File(v) => {
+                let Some(f) = v.iter().find(|f| Path::new(f).is_file()) else { self.dice(ui, tr("Le cartelle non si possono inviare.")); return true };
+                if v.len() > 1 { self.dice(ui, tr("Un file alla volta: ho preso il primo.")) }
+                Some(f.clone())
+            }
+            Copiato::Png(b) => salva_incollata(None, b),
+            Copiato::Immagine(i) => in_png(&i).and_then(|b| salva_incollata(Some(i), b)),
+            Copiato::Altro => None,
+        };
+        match file { Some(f) => self.metti_sopra(ui, Sopra::File(f)), None => self.dice(ui, tr("L'immagine copiata non si riesce a leggere.")) }
+        true
     }
 
     fn invia(&mut self, ui: &Principale, testo: &str) {
@@ -1336,7 +1368,32 @@ fn mostra_emoji(s: &Stato, righe: Vec<emoji::Riga>, usate: bool) {
     s.set_emoji_righe(ModelRc::new(VecModel::from(righe.into_iter().map(|r| RigaEmoji { titolo: r.titolo.into(), emoji: ModelRc::new(VecModel::from(r.emoji.into_iter().map(|e| Faccina { segno: e.segno.into(), nome: e.nome.into() }).collect::<Vec<_>>())) }).collect::<Vec<_>>())));
 }
 
-/// Un nome mai usato nella cartella dei vocali registrati.
+fn in_png(i: &image::DynamicImage) -> Option<Vec<u8>> {
+    let mut b = std::io::Cursor::new(Vec::new());
+    i.write_to(&mut b, image::ImageFormat::Png).ok()?;
+    Some(b.into_inner())
+}
+
+/// Un'immagine incollata diventa un file, e da li' un allegato come gli altri. Resta una settimana: la foto nella chat e' lei.
+fn salva_incollata(i: Option<image::DynamicImage>, png: Vec<u8>) -> Option<String> {
+    // Telegram accetta foto fino a 10 MB
+    const MASSIMO: usize = 9 << 20;
+    if !png.starts_with(b"\x89PNG") { return None }
+    let (b, estensione) = if png.len() <= MASSIMO { (png, "png") } else {
+        let i = match i { Some(i) => i, None => image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()? };
+        let mut b = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut b, 92).encode_image(&i.into_rgb8()).ok()?;
+        (b, "jpg")
+    };
+    let p = file_nuovo("immagine", estensione);
+    std::fs::create_dir_all(p.parent()?).ok()?;
+    std::fs::write(&p, b).ok()?;
+    Some(p.display().to_string())
+}
+
+fn incollata(f: &str) -> bool { Path::new(f).parent() == file_nuovo("", "").parent() }
+
+/// Un nome mai usato nella cartella di cio' che nasce qui: vocali registrati e immagini incollate.
 fn file_nuovo(cosa: &str, estensione: &str) -> PathBuf {
     let ora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     vocale::cartella(&the_chat::dati::cartella(None)).join(format!("{cosa}-{ora}.{estensione}"))
@@ -1548,6 +1605,7 @@ fn collega(ui: &Principale) {
     s.on_allega(|| { std::thread::spawn(|| if let Some(file) = sistema::scegli_file() {
         let _ = slint::invoke_from_event_loop(move || { con(|f, ui| f.metti_sopra(ui, Sopra::File(file))); });
     }); });
+    s.on_incolla(|| con(|f, ui| f.incolla(ui)).unwrap_or(false));
     s.on_piu_vecchi(|| { con(|f, ui| f.piu_vecchi(ui)); });
     s.on_piu_nuovi(|| { con(|f, ui| f.piu_nuovi(ui)); });
     s.on_in_fondo(|| { con(|f, ui| f.in_fondo(ui)); });

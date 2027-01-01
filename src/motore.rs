@@ -213,10 +213,11 @@ impl Motore {
     fn partito(&self, o: &Object) {
         let Some(m) = o.get("message").and_then(Value::as_object) else { return };
         let file = prendi(&self.modello).messaggio(m).file.and_then(|f| f.percorso).map(PathBuf::from);
-        if let Some(nome) = file.as_deref().and_then(Path::file_name) { let _ = std::fs::remove_file(vocale::cartella(&self.cartella).join(nome)); }
+        // un'immagine incollata resta: e' la foto che si vede nella chat
+        if let Some(nome) = file.as_deref().filter(|f| f.extension().is_some_and(|e| e == "ogg")).and_then(Path::file_name) { let _ = std::fs::remove_file(vocale::cartella(&self.cartella).join(nome)); }
     }
 
-    /// I vocali rimasti qui da piu' di una settimana: annullati male, o mai partiti.
+    /// I vocali rimasti qui da piu' di una settimana, annullati male o mai partiti, e le immagini incollate.
     fn vocali_vecchi(&self) {
         for f in std::fs::read_dir(vocale::cartella(&self.cartella)).into_iter().flatten().flatten() {
             if f.metadata().and_then(|m| m.modified()).ok().and_then(|q| q.elapsed().ok()).is_some_and(|q| q > Duration::from_secs(7 * 86400)) { let _ = std::fs::remove_file(f.path()); }

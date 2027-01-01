@@ -244,6 +244,26 @@ void mac_tasto(int codice, const char *t, int con) {
 /// Com'e' messa: attiva, finestra in vista, icona nella barra, nel Dock.
 int mac_come(void) { return (NSApp.isActive ? 1 : 0) | (finestra.isVisible ? 2 : 0) | (icona ? 4 : 0) | (NSApp.activationPolicy == NSApplicationActivationPolicyRegular ? 8 : 0); }
 
+/// Cio' che e' stato copiato: 0 testo o niente, 1 file (i percorsi, uno per riga), 2 un'immagine, in PNG. `dati` va liberato.
+int mac_copiato(uint8_t **dati, size_t *quanti) {
+    @autoreleasepool {
+        NSPasteboard *a = NSPasteboard.generalPasteboard;
+        NSArray<NSURL *> *file = [a readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+        NSData *d = nil;
+        int che = 2;
+        if (file.count) { che = 1; d = [[[file valueForKey:@"path"] componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]; }
+        else if (![a availableTypeFromArray:@[NSPasteboardTypeString]]) {
+            d = [a dataForType:NSPasteboardTypePNG];
+            NSData *t = d ? nil : [a dataForType:NSPasteboardTypeTIFF];
+            if (t) d = [[NSBitmapImageRep imageRepWithData:t] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        }
+        if (!d.length || !(*dati = malloc(d.length))) return 0;
+        memcpy(*dati, d.bytes, d.length);
+        *quanti = d.length;
+        return che;
+    }
+}
+
 // gli appunti di una prova: separati, quelli della persona non si toccano
 
 static NSPasteboard *finti;
@@ -251,6 +271,17 @@ static id appunti_finti(id s, SEL c) { return finti; }
 void mac_appunti_finti(void) {
     finti = [NSPasteboard pasteboardWithUniqueName];
     method_setImplementation(class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard)), (IMP)appunti_finti);
+}
+/// 1 il file, 2 la sua immagine in PNG, 3 in TIFF, come gli screenshot.
+void mac_copia(const char *p, int che) {
+    @autoreleasepool {
+        NSURL *f = [NSURL fileURLWithPath:testo(p)];
+        [finti clearContents];
+        if (che == 1) { [finti writeObjects:@[f]]; return; }
+        NSData *t = [[NSImage alloc] initWithContentsOfURL:f].TIFFRepresentation;
+        if (che == 3) [finti setData:t forType:NSPasteboardTypeTIFF];
+        else [finti setData:[[NSBitmapImageRep imageRepWithData:t] representationUsingType:NSBitmapImageFileTypePNG properties:@{}] forType:NSPasteboardTypePNG];
+    }
 }
 /// Il testo che c'e', se e' cambiato da `visto`. Va liberato.
 char *mac_appunti(int64_t *visto) {

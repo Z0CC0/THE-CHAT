@@ -1,7 +1,8 @@
 //! PROVE, senza mostrare la finestra: `--gesti "<ms>:<gesto>:<cosa>;…"`, l'ultimo e' `esci:`. Sul Mac con `--gesti -` arrivano da stdin,
 //! uno per riga e senza i millisecondi (`prove/finestra.py`), e cio' che uscirebbe dall'app si scrive su stdout e non succede.
-//! clic:x,y  doppio:x,y  premi:x,y  muovi:x,y  molla:x,y  scelto:nota (scrive chi ha il testo scelto)  dove:nota (che pezzo di storia c'e' e quali reazioni)  guarda: (come se la finestra fosse in primo piano)  suona:nota (l'audio e la registrazione)  ctrl:c  destro:x,y  rotella:x,y,quanto  tasti:testo  invio:  a-capo:  esc:  freccia:destra  allega:file  misura:1280x760  foto:file.png  esci:
-//! Solo sul Mac: trascina:x,y,x,y  cancella:  spazio:  sopra:x,y  davanti:si  avviso:chat,argomento  menu:lettera (Cmd e quella)  voci: (la barra dei menu)  vero:codice,testo (un tasto di macOS)  come:  nascondi:  stato:  posto:id  dice:  video:
+//! clic:x,y  doppio:x,y  premi:x,y  muovi:x,y  molla:x,y  scelto:nota (scrive chi ha il testo scelto)  dove:nota (che pezzo di storia c'e' e quali reazioni)  guarda: (come se la finestra fosse in primo piano)  suona:nota (l'audio e la registrazione)  ctrl:c  destro:x,y  rotella:x,y,quanto  tasti:testo  invio:  a-capo:  maiusc-ins:  esc:  freccia:destra  allega:file  misura:1280x760  foto:file.png  esci:
+//! allegato:nota (cosa c'e' sopra la casella)
+//! Solo sul Mac: copia:1,file (1 il file negli appunti finti, 2 la sua immagine in PNG, 3 in TIFF)  trascina:x,y,x,y  cancella:  spazio:  sopra:x,y  davanti:si  avviso:chat,argomento  menu:lettera (Cmd e quella)  voci: (la barra dei menu)  vero:codice,testo (un tasto di macOS)  come:  nascondi:  stato:  posto:id  dice:  video:
 use std::time::Duration;
 
 use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -92,6 +93,7 @@ fn fai(ui: &Principale, tipo: &str, cosa: &str) {
         ("guarda", _) => GUARDA.store(true, std::sync::atomic::Ordering::Relaxed),
         ("suona", _) => { let s = ui.global::<crate::Stato>(); println!("{cosa}: suona={:?} corre={} punto={:.2} tempo={:?} veloce={} registra={} detto={:?} avviso={:?}", s.get_suona().as_str(), s.get_suona_corre(), s.get_suona_punto(), s.get_suona_tempo().as_str(), s.get_suona_veloce(), s.get_registra(), s.get_registra_tempo().as_str(), s.get_avviso().as_str()) }
         ("scelto", _) => { let s = ui.global::<crate::Stato>(); println!("{cosa}: scelto={:?} bozza={:?}", s.get_scelto().as_str(), s.get_bozza().as_str()) }
+        ("allegato", _) => { let s = ui.global::<crate::Stato>(); println!("{cosa}: {}", the_chat::json::compact(&the_chat::json::Object::new().with("sopra", s.get_sopra_casella().as_str()).with("foto", s.get_sopra_ha_foto()).with("bozza", s.get_bozza().as_str()).with("avviso", s.get_avviso().as_str()).into())) }
         ("ctrl", _) => {
             let m: slint::SharedString = Key::Control.into();
             f.dispatch_event(WindowEvent::KeyPressed { text: m.clone() });
@@ -110,10 +112,10 @@ fn fai(ui: &Principale, tipo: &str, cosa: &str) {
         ("allega", _) => { crate::con(|f, ui| f.metti_sopra(ui, crate::Sopra::File(cosa.to_owned()))); }
         ("esc", _) => tasto(Key::Escape.into()),
         ("freccia", _) => tasto(if cosa == "destra" { Key::RightArrow } else { Key::LeftArrow }.into()),
-        ("a-capo", _) => {
+        ("a-capo" | "maiusc-ins", _) => {
             let m: slint::SharedString = Key::Shift.into();
             f.dispatch_event(WindowEvent::KeyPressed { text: m.clone() });
-            tasto(Key::Return.into());
+            tasto(if tipo == "a-capo" { Key::Return } else { Key::Insert }.into());
             f.dispatch_event(WindowEvent::KeyReleased { text: m });
         }
         ("misura", [x, y]) => f.set_size(slint::PhysicalSize::new(*x as u32, *y as u32)),
@@ -196,6 +198,7 @@ mod mac {
                 f.dispatch_event(WindowEvent::PointerReleased { position: p(a, b), button });
             }
             ("sopra", &[x, y]) => f.dispatch_event(WindowEvent::PointerMoved { position: p(x, y) }),
+            ("copia", _) => if let Some((che, p)) = cosa.split_once(',') { sistema::copia(p, che.parse().unwrap_or(1)) },
             ("cancella", _) => tasto(Key::Backspace),
             ("spazio", _) => tasto(Key::Space),
             ("davanti", _) => sistema::fingi_davanti(cosa == "si"),
