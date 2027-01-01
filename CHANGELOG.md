@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7 — Unreleased
+
+### Added
+- A second app, **THE CHAT with Discord**, for now only on the Mac and only built from source: Discord shows inside the window, next to WhatsApp and
+  Telegram, with the look of THE CHAT. You bring your own Discord Phoenix: THE CHAT neither contains it nor downloads it. Discord forbids modified
+  clients: read the warning in the README first. THE CHAT itself does not change.
+
 ## 0.1.6 — 2027-01-01 (Windows and Mac)
 
 ### Added

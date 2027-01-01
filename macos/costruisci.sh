@@ -3,6 +3,7 @@
 # target/mac/THE CHAT.app, firmata.   macos/costruisci.sh            tutto
 #                                      macos/costruisci.sh nativa     con la finestra in SwiftUI (`macos/Sources`) al posto di Slint
 #                                      macos/costruisci.sh discord    l'edizione con Discord dentro, un'app a parte: target/mac/THE CHAT with Discord.app
+#                                      macos/costruisci.sh discord mia   la stessa, ma si chiama THE CHAT: target/mac/mia/THE CHAT.app, per questo Mac
 #                                      macos/costruisci.sh finta      anche i servizi finti delle prove
 #                                      macos/costruisci.sh installa   e poi la mette in Applicazioni
 #                                      macos/costruisci.sh pacco      e poi fa target/mac/THE-CHAT-<versione>-mac.zip, quello della release
@@ -23,8 +24,10 @@ FINESTRA=(--bin the-chat)
 # l'edizione con Discord si costruisce in una cartella sua: l'altra non ne prende niente
 NOME="THE CHAT"; ID=it.thechat.mac; DOVE=target; FILE=THE-CHAT
 if [[ " $* " == *" discord "* ]]; then NOME="THE CHAT with Discord"; ID=it.thechat.mac.discord; DOVE=target/discord; FILE=THE-CHAT-with-Discord; FINESTRA+=(--features discord --target-dir "$DOVE"); fi
+# cambia solo il nome: per macOS resta l'edizione con Discord, e permessi e accessi restano validi
+IN=target/mac; if [[ "$DOVE" == target/discord && " $* " == *" mia "* ]]; then NOME="THE CHAT"; IN=target/mac/mia; fi
 cargo build --release --bin thechat-engine --bin thechat $FINESTRA --config "target.aarch64-apple-darwin.rustflags=['--remap-path-prefix=$HOME=casa', '--remap-path-prefix=$R=the-chat', '-Cstrip=symbols']"
-mkdir -p target/finta target/mac
+mkdir -p target/finta "$IN"
 sh whatsapp/costruisci.sh "$R/$DOVE/release/thechat-whatsapp" -ldflags "-s -w"
 if [[ " $* " == *" finta "* ]]; then
   sh whatsapp/costruisci.sh ../target/finta/wa-finta -tags finta
@@ -37,7 +40,7 @@ if [[ " $* " == *" nativa "* ]]; then
   BIN="$(swift build $S --show-bin-path)/TheChat"
 fi
 
-APP="target/mac/$NOME.app"; C="$APP/Contents"
+APP="$IN/$NOME.app"; C="$APP/Contents"
 rm -rf "$APP"
 mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources"
 strip -x -S "$BIN" -o "$C/MacOS/$NOME"
@@ -58,7 +61,7 @@ if [[ "$DOVE" == target/discord && -f "$TEMA" ]]; then
   cp "$TEMA" discord-tema/themes.json discord-tema/LICENSE-EUPL-1.2.txt "$C/Resources/discord/"
   cp -R discord-tema/themes "$C/Resources/discord/"
 fi
-python3.13 strumenti/licenze.py > "$C/Resources/THIRD-PARTY-LICENSES.txt"
+python3.13 strumenti/licenze.py $([[ "$DOVE" == target/discord ]] && echo discord) > "$C/Resources/THIRD-PARTY-LICENSES.txt"
 cat > "$C/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -112,7 +115,7 @@ codesign --verify --deep --strict "$APP"
 echo "pronta: $R/$APP ($(du -sh "$APP" | cut -f1 | tr -d ' '), versione $V)"
 
 if [[ " $* " == *" pacco "* ]]; then
-  Z="target/mac/$FILE-$V-mac.zip"; PROVA="$(mktemp -d)"
+  Z="$IN/$FILE-$V-mac.zip"; PROVA="$(mktemp -d)"
   rm -f "$Z"
   ditto -c -k --norsrc --noextattr --noacl --keepParent "$APP" "$Z"
   ditto -x -k "$Z" "$PROVA"; codesign --verify --deep --strict "$PROVA/$NOME.app"; rm -rf "$PROVA"   # estratta, la firma vale ancora

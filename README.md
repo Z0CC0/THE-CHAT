@@ -62,6 +62,36 @@ It holds for both services and both systems, unless noted.
 Forwarding works only within the same service. For WhatsApp you see the history sent by the phone, which may be
 incomplete; some old photos and videos are no longer available.
 
+## The edition with Discord
+
+> [!CAUTION]
+> **Discord forbids modified clients and can ban your account.** This edition changes how Discord looks, Discord can notice it, and nothing here hides
+> it. If you use it, the risk is yours. Not affiliated with Discord.
+
+**THE CHAT with Discord** is a separate app, for people who want all three in one window. THE CHAT, the normal one, has none of this inside.
+It runs only on the Mac for now, and there is no download yet: it has to be [built](#the-edition-with-discord-1).
+
+You bring Discord yourself: **THE CHAT does not contain Discord and does not download it.**
+
+1. Get **Discord Phoenix**, Discord's own native client, and install it. Access to it is up to Discord.
+2. Open THE CHAT with Discord and press the Discord button. The first time, macOS asks for the Accessibility permission, needed to move another app's window.
+3. From then on THE CHAT does the rest: it makes a copy of the Discord you installed, opens the copy with the colours and shapes of THE CHAT, and shows it inside its
+   own window. Servers and channels go in the sidebar.
+
+| It does | It does not |
+|---|---|
+| Change how Discord looks, in memory, each time it opens | Touch the Discord you installed, or change the files of the copy |
+| Show Discord's window inside THE CHAT, with its unread count | Read, store or send your Discord messages; its commands do not reach Discord |
+| Close Discord together with its window, calls included | Unlock paid features or access, add plugins, hide itself from Discord |
+
+What to know before trying it:
+- Discord stays a separate process with its own weight, and its own login;
+- quit the Discord you installed first: if it is already open it is shown as it is, without the look of THE CHAT;
+- a Discord signed with Apple's hardened runtime does not accept the look either, and is shown as it is;
+- Phoenix changes often, and a new version can break the look until THE CHAT is updated. It was tried with version 2.0.102043 on macOS 27, and nothing else.
+
+To remove it, delete the app and the folder `~/Library/Application Support/THE CHAT Discord`.
+
 ## Screenshots
 
 <table>
@@ -248,6 +278,16 @@ python3.13 prove/finestra.py         # the window, off screen
 
 The tests listed for Windows run here too, except `scelta.py`. Those of the window need the Python package Pillow.
 
+### The edition with Discord
+
+On the Mac, after the steps above. Read [the warning](#the-edition-with-discord) first.
+
+```
+zsh discord-tema/costruisci.sh       # once: downloads Sunbird's source, applies our changes and builds the look
+macos/costruisci.sh discord installa # THE CHAT with Discord, in Applications
+python3.13 prove/discord.py          # the docking, with a fake Discord
+```
+
 An app built on your own Mac opens with a click. It is not notarized by Apple: copied to another Mac, it must be allowed in
 System Settings → Privacy & Security.
 
@@ -262,6 +302,9 @@ to Z0CC0 is required, and it may not be sold. Versions up to 0.1.2 stay under MI
 (on the Mac in `THE CHAT.app/Contents/Resources`). In particular `thechat-whatsapp` contains
 [libsignal](https://github.com/tulir/libsignal-protocol-go), which is GPL-3.0: that executable is distributed under the GPL-3.0.
 
-WhatsApp and Telegram are trademarks of their respective owners.
+The look of the edition with Discord comes from a library built from [Sunbird](https://github.com/sunbird-tools/sunbird), with most of it left out. That
+library and our changes to it, [`solo-aspetto.patch`](discord-tema/solo-aspetto.patch), are under the [EUPL-1.2](discord-tema/LICENSE-EUPL-1.2.txt).
+
+WhatsApp, Telegram and Discord are trademarks of their respective owners.
 
 <a href="https://slint.dev"><img alt="Made with Slint" src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" height="50"></a>

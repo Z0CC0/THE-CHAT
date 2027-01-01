@@ -1,6 +1,6 @@
 [package]
 name = "the-chat"
-version = "0.1.6"
+version = "0.1.7"
 description = "THE CHAT, WhatsApp and Telegram in one native window for Windows and Mac (Slint)"
 license-file = "LICENSE"
 edition = "2021"

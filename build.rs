@@ -11,7 +11,7 @@ fn main() {
         if std::env::var_os("CARGO_FEATURE_DISCORD").is_some() {
             println!("cargo:rerun-if-changed=src/discord.m");
             cc::Build::new().file("src/discord.m").flag("-fobjc-arc").flag("-Wno-unused-parameter").compile("discord");
-            println!("cargo:rustc-link-lib=framework=ApplicationServices");
+            for f in ["ApplicationServices", "Security"] { println!("cargo:rustc-link-lib=framework={f}"); }
         }
         for f in ["AVFoundation", "Accelerate", "AppKit", "AudioToolbox", "CoreMedia", "CoreVideo", "QuartzCore", "UserNotifications"] { println!("cargo:rustc-link-lib=framework={f}"); }
     }

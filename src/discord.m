@@ -5,6 +5,7 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <QuartzCore/QuartzCore.h>
+#import <Security/Security.h>
 
 /// Come sta: lo riceve `discord.rs`.
 enum { DENTRO, MANCA, PERMESSO, SPENTO, ARRIVA, GUARDALO, VESTITO, NUDO, NON_LETTI };   // l'ultimo: si e' chiamato Discord da fuori, e va mostrato
@@ -85,12 +86,25 @@ static NSString *libreria(NSString *n) {
     return [NSFileManager.defaultManager fileExistsAtPath:p] ? p : nil;
 }
 
+/// Un programma firmato col «runtime» protetto di Apple non carica librerie d'altri: la copia partirebbe senza incasso e senza tema.
+/// Non gli si toglie la firma: si apre quello installato, che si vede nel riquadro com'e'.
+static BOOL accetta(NSURL *u) {
+    SecStaticCodeRef c = NULL;
+    CFDictionaryRef d = NULL;
+    BOOL si = YES;
+    if (!SecStaticCodeCreateWithPath((__bridge CFURLRef)u, kSecCSDefaultFlags, &c) && !SecCodeCopySigningInformation(c, kSecCSDefaultFlags, &d))
+        si = !([((__bridge NSDictionary *)d)[(id)kSecCodeInfoFlags] unsignedIntValue] & kSecCodeSignatureRuntime);
+    if (d) CFRelease(d);
+    if (c) CFRelease(c);
+    return si;
+}
+
 /// LA COPIA. Il Discord installato non si tocca: se ne tiene una copia (su questo disco non occupa altro posto) e la si apre con accanto
 /// l'incasso e la libreria di Sunbird ridotta al solo aspetto (`discord-tema/`). Torna la copia pronta, e in `amb` come aprirla.
 static NSURL *col_tema(NSURL *suo, NSDictionary **amb) {
     NSFileManager *f = NSFileManager.defaultManager;
     NSString *qui = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"discord"], *incasso = libreria(@"libincasso"), *tema = libreria(@"libphoenix");
-    if (!incasso) return nil;
+    if (!incasso || !accetta(suo)) return nil;
     NSString *casa_sua = casa_tema(), *aspetto = [casa_sua stringByAppendingPathComponent:@"aspetto"], *nota = [casa_sua stringByAppendingPathComponent:@"copia.txt"];
     NSURL *copia = [NSURL fileURLWithPath:[casa_sua stringByAppendingPathComponent:suo.lastPathComponent]];
     [f createDirectoryAtPath:aspetto withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0700} error:nil];

@@ -16,8 +16,8 @@ export component VistaDiscord inherits Rectangle {
             horizontal-alignment: center;
         }
         if Stato.discord-stato != 4: Text {
-            text: Stato.discord-stato == 1 ? @tr("Installa Discord e torna qui: THE CHAT mostra il programma di Discord, non lo sostituisce.")
-                : Stato.discord-stato == 2 ? @tr("Per mettere Discord in questo riquadro THE CHAT deve poterne spostare la finestra. In Impostazioni di Sistema accendi THE CHAT with Discord alla voce «Accessibilità». Non legge ciò che Discord mostra.")
+            text: Stato.discord-stato == 1 ? @tr("Procurati Discord Phoenix, installalo e torna qui: THE CHAT mostra il programma di Discord, non lo contiene e non lo scarica.")
+                : Stato.discord-stato == 2 ? @tr("Per mettere Discord in questo riquadro THE CHAT deve poterne spostare la finestra. In Impostazioni di Sistema accendi THE CHAT alla voce «Accessibilità». Non legge ciò che Discord mostra.\n\nDiscord vieta i programmi modificati, e qui il suo aspetto è modificato: può bloccarti l'account. Se vai avanti, il rischio è tuo.")
                 : @tr("Si apre qui dentro. Resta un programma a parte, con il suo accesso.");
             color: Tema.testo-fioco;
             font-size: 13px * Tema.k;

@@ -125,14 +125,14 @@ the error says how many.
 - `src/mac.m` is what Slint does not give on the Mac: notifications, menu bar icon, menus, closing, file panels, video, audio, microphone. It is called by
   `src/sistema_mac.rs`, `src/filmato_mac.rs` and `src/microfono.rs`. `vendor/softbuffer` is changed in one file, `src/backends/cg.rs`: without it,
   scrolling costs almost three times the CPU.
-- **The edition with Discord** is another app, `THE CHAT with Discord`, for now only on the Mac: `macos/costruisci.sh discord`, cargo feature `discord`, in
+- **The edition with Discord** is another app, `THE CHAT with Discord`, for now only on the Mac: `macos/costruisci.sh discord` (`discord mia` is the same app under the name THE CHAT, for the owner's Mac), cargo feature `discord`, in
   `src/discord.rs`, `src/discord.m` and `ui/discord.slint`. Without the feature nothing of it is compiled except the Slint screen, which never shows. Discord stays its own
   program, not modified: its window is moved behind THE CHAT with the Accessibility permission, and THE CHAT opens a hole in front of it. It reads
   nothing of what Discord shows, and never talks to its servers. While Discord is attached THE CHAT drives its own dragging, so the two windows move together, and the green button
   fills the screen instead of opening a macOS full screen space, where Discord could not follow. `python3 prove/discord.py` tries it with a fake Discord.
   With the theme library built (`zsh discord-tema/costruisci.sh`, before `macos/costruisci.sh discord`), THE CHAT opens a **copy** of the user's Discord, kept in
   `~/Library/Application Support/THE CHAT Discord`, with Sunbird's theme engine beside it: the installed Discord is never changed. `discord-tema/solo-aspetto.patch` keeps only
-  what draws a theme; leave out the access gate, staff switches, Krisp, plugins, network and updates, and never hide it from Discord. The look is
+  what draws a theme; leave out the access gate, staff switches, Krisp, plugins, network and updates, on Windows too, and never hide it from Discord. The look is
   `discord-tema/themes/the-chat.theme.css`; servers, channels and the profile show inside THE CHAT's sidebar, so its measures go with `ui/laterale.slint` and with `fix_width` in the
   patch. If the installed Discord is already running it is attached as it is, without the theme. The copy also carries
   `src/incasso.m` (`libincasso.dylib`), the half of the docking that runs inside Discord: no Dock icon, its window invisible but still taking the clicks, its drawing shown inside THE
@@ -140,7 +140,10 @@ the error says how many.
   Its layers are moved into a `CAContext` of our own before THE CHAT hosts them: hosting the context of the covered window looks the same but
   macOS shows about one frame a second of it. The window stays at alpha 0 until THE CHAT has taken it, so it never appears on its own (after 20 seconds it shows anyway). Settings
   and dialogs are padded into the panel by the theme; photos are not, because Discord sizes them on the whole window: while `media-viewer` is laid out the theme library calls
-  `thechat_visore`, those paddings stop, and THE CHAT uncovers the whole Discord window until it closes. Measure frames and docking only with the screen unlocked. Waiting for its answer must use a run loop mode of our own, or winit aborts. Sunbird is EUPL-1.2: a release that carries the library must publish its changed source.
+  `thechat_visore`, those paddings stop, and THE CHAT uncovers the whole Discord window until it closes. Measure frames and docking only with the screen unlocked. Waiting for its answer must use a run loop mode of our own, or winit aborts.
+  A Discord signed with the hardened runtime loads no library of ours: it opens as it is, and its signature is not removed.
+  THE CHAT never contains nor downloads Discord: the user brings it. Sunbird is EUPL-1.2: a release that carries the library must publish its changed source, here the patch and
+  the commit in `discord-tema/costruisci.sh`.
 - `macos/Sources` is the previous window, in SwiftUI: built with `macos/costruisci.sh nativa`, it no longer follows every change.
 - On Windows the engine shows the notifications; on the Mac `/attendi` gives them (field `avvisi`) and the window shows them.
 - `lingue\` holds the two languages. In the code a text is written in Italian, which is its key: `@tr("…")` in `ui\`, `tr("…")` or

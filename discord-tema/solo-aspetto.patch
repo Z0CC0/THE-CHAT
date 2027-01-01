@@ -1,12 +1,12 @@
 diff --git a/crates/loader/src/lib.rs b/crates/loader/src/lib.rs
-index 920f673..44558dc 100644
+index 920f673..8d6014c 100644
 --- a/crates/loader/src/lib.rs
 +++ b/crates/loader/src/lib.rs
 @@ -115,6 +115,28 @@ extern "C" fn init() {
  #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
  fn desktop() {
     logging();
-+   #[cfg(target_os = "macos")]
++   #[cfg(any(windows, target_os = "macos"))]
 +   {
 +      let home = home();
 +      match panic::catch_unwind(AssertUnwindSafe(|| phoenix_runtime_desktop::prepare_look(&home))) {
@@ -20,19 +20,19 @@ index 920f673..44558dc 100644
 +            .spawn(move || phoenix_runtime_desktop::watch_look(&home));
 +      }
 +   }
-+   #[cfg(not(target_os = "macos"))]
++   #[cfg(target_os = "linux")]
 +   everything();
 +}
 +
-+/// What Sunbird does on the other systems.
++/// What Sunbird does where THE CHAT does not take the look alone.
 +#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-+#[cfg_attr(target_os = "macos", expect(dead_code, reason = "the look alone"))]
++#[cfg_attr(any(windows, target_os = "macos"), expect(dead_code, reason = "the look alone"))]
 +fn everything() {
     #[cfg(windows)]
     {
        windows::name_timezone();
 diff --git a/crates/runtime-desktop/src/elements/layout.rs b/crates/runtime-desktop/src/elements/layout.rs
-index c314c37..ccbdf7a 100644
+index c314c37..74f16d4 100644
 --- a/crates/runtime-desktop/src/elements/layout.rs
 +++ b/crates/runtime-desktop/src/elements/layout.rs
 @@ -623,6 +623,9 @@ unsafe fn style(found: &Found, window: usize, div: *mut u8, depth: usize) {
@@ -45,20 +45,42 @@ index c314c37..ccbdf7a 100644
     // SAFETY: the `Div`'s base style, as `interactivity` has it.
     let base = LazyCell::new(|| unsafe { Boxed::open(base, found) });
     let mut hover = None;
-@@ -675,6 +678,43 @@ unsafe fn style(found: &Found, window: usize, div: *mut u8, depth: usize) {
+@@ -675,6 +678,64 @@ unsafe fn style(found: &Found, window: usize, div: *mut u8, depth: usize) {
     });
  }
  
++/// A function THE CHAT's library exports to this one, null without it: `libincasso.dylib` on macOS,
++/// `thechat_incasso.dll` on Windows.
++fn thechat(name: &std::ffi::CStr) -> *mut std::ffi::c_void {
++   #[cfg(unix)]
++   // SAFETY: looks a symbol up by its NUL-terminated name.
++   unsafe {
++      libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr())
++   }
++   #[cfg(windows)]
++   {
++      #[link(name = "kernel32")]
++      unsafe extern "system" {
++         fn GetModuleHandleA(name: *const u8) -> *mut std::ffi::c_void;
++         fn GetProcAddress(module: *mut std::ffi::c_void, name: *const u8) -> *mut std::ffi::c_void;
++      }
++      // SAFETY: NUL-terminated names, and a module handle checked before its use.
++      unsafe {
++         let module = GetModuleHandleA(c"thechat_incasso.dll".as_ptr().cast());
++         if module.is_null() { module } else { GetProcAddress(module, name.as_ptr().cast()) }
++      }
++   }
++}
++
 +/// Whether THE CHAT holds the media viewer open, as [`viewer_seen`] told it.
 +pub(super) fn viewer_open() -> bool {
 +   static ASK: std::sync::OnceLock<Option<unsafe extern "C" fn() -> bool>> =
 +      std::sync::OnceLock::new();
 +   ASK.get_or_init(|| {
-+      // SAFETY: looks a symbol up by its name.
-+      let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"thechat_foto".as_ptr()) };
++      let at = thechat(c"thechat_foto");
 +      (!at.is_null())
 +         // SAFETY: THE CHAT's library exports it with this signature.
-+         .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn() -> bool>(at) })
++         .then(|| unsafe { std::mem::transmute::<*mut std::ffi::c_void, unsafe extern "C" fn() -> bool>(at) })
 +   })
 +   // SAFETY: a function without arguments that only reads a flag.
 +   .is_some_and(|ask| unsafe { ask() })
@@ -70,11 +92,10 @@ index c314c37..ccbdf7a 100644
 +   static TELL: std::sync::OnceLock<(Option<unsafe extern "C" fn()>, Vec<u8>)> =
 +      std::sync::OnceLock::new();
 +   let (tell, viewer) = TELL.get_or_init(|| {
-+      // SAFETY: looks a symbol up by its name.
-+      let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"thechat_visore".as_ptr()) };
++      let at = thechat(c"thechat_visore");
 +      // SAFETY: THE CHAT's library exports it with this signature.
 +      let tell = (!at.is_null())
-+         .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn()>(at) });
++         .then(|| unsafe { std::mem::transmute::<*mut std::ffi::c_void, unsafe extern "C" fn()>(at) });
 +      let other = std::env::var("THECHAT_VISORE_PROVA").ok().map(String::into_bytes);
 +      (tell, other.unwrap_or_else(|| b"media-viewer".to_vec()))
 +   });
