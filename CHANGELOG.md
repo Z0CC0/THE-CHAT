@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.6 — Unreleased
+## 0.1.6 — 2027-01-01 (Windows and Mac)
 
 ### Added
 - Ctrl+V (Cmd+V on the Mac) in the message box attaches what you copied: a screenshot, an image or a file. The preview appears above the box,
