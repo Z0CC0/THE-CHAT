@@ -20,6 +20,8 @@ use the_chat::{pc, sistema};
 
 slint::include_modules!();
 
+#[cfg(all(feature = "discord", target_os = "macos"))]
+mod discord;
 #[cfg_attr(target_os = "macos", path = "filmato_mac.rs")]
 mod filmato;
 mod microfono;
@@ -1560,6 +1562,8 @@ fn collega(ui: &Principale) {
     s.set_sticker(quadri.into());
     s.set_passo("attesa".into());
     s.set_passo_detto(tr("Un momento…").into());
+    #[cfg(all(feature = "discord", target_os = "macos"))]
+    discord::collega(ui);
     s.on_chiudi(chiudi);
     s.on_scegli_servizio(|q| { con(|f, ui| { let s = ui.global::<Stato>(); if q != s.get_servizio() { if f.occupata(ui) { return } f.lascia(ui) } s.set_servizio(q); s.set_passo_errore("".into()); s.set_vista("chat".into()); f.vai(ui, Luogo::Chat) }); });
     s.on_apri(|id| { con(|f, ui| { let (c, a) = leggi_id(&id); f.scegli(ui, c, a) }); });
@@ -1722,6 +1726,8 @@ fn chiudi_o_nascondi() {
         f.sveglia_cosi();
         true
     }) == Some(true) {
+        #[cfg(feature = "discord")]
+        discord::riposa();
         if let Some(ui) = con(|_, ui| ui.clone_strong()) { sistema::nascondi(&ui) }
         return
     }
@@ -1731,6 +1737,8 @@ fn chiudi_o_nascondi() {
 /// Alla chiusura la bozza si salva, e il motore si spegne se deve.
 fn chiudi() {
     if CHIUDO.swap(true, Ordering::Relaxed) { return }
+    #[cfg(all(feature = "discord", target_os = "macos"))]
+    discord::lascia();
     let cosa = con(|f, ui| {
         f.ferma(ui);
         f.ferma_video(ui);

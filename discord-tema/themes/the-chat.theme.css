@@ -1,0 +1,97 @@
+/* @name THE CHAT
+   @description Discord con i colori, i bordi e gli angoli di THE CHAT.
+   Gli stessi valori di ui/tema.slint: se cambiano la', cambiano anche qui. */
+@font-face { font-family: "Inter"; src: url("fonts/Inter.ttf"); }
+@font-face { font-family: "gg sans"; src: url("fonts/Inter.ttf"); }
+
+:root {
+  /* i fondi: tutto nero, le scatole si distinguono dal bordo e non dal grigio */
+  --bg-tertiary: #000000;
+  --bg-secondary: #000000;
+  --bg-primary: #000000;
+  --bg-elevated: #0d0d0d;
+  --background-base-lowest: #000000;
+  --background-base-lower: #000000;
+  --background-base-low: #000000;
+  --background-surface-high: #0d0d0d;
+  --background-surface-higher: #141414;
+  --background-surface-highest: #1a1a1a;
+  --background-floating: #0a0a0a;
+  --modal-background: #000000;
+  --modal-footer-background: #000000;
+  --card-background-default: #000000;
+  --card-primary-bg: #000000;
+  --card-secondary-bg: #000000;
+  --chat-background-default: #000000;
+  --home-background: #000000;
+  --input-background-default: #ffffff0a;
+  --chat-input-container-background: #ffffff0a;
+  --channeltextarea-background: #ffffff0a;
+  /* i veli di passaggio e scelta */
+  --background-mod-subtle: #ffffff0a;
+  --background-mod-normal: #ffffff14;
+  --background-mod-strong: #ffffff24;
+  --background-modifier-hover: #ffffff12;
+  --background-modifier-active: #ffffff1a;
+  --background-modifier-selected: #ffffff24;
+  /* il rosso */
+  --accent-color: #ff1f1f;
+  --button-filled-brand-background-hover: #d91414;
+  --button-filled-brand-background-active: #b81010;
+  --control-primary-background-hover: #d91414;
+  --control-primary-background-active: #b81010;
+  --brand-560: #d91414;
+  --brand-600: #b81010;
+  --button-filled-brand-text: #ffffff;
+  --control-primary-text-default: #ffffff;
+  --mention-background: #ff1f1f33;
+  /* le scritte */
+  --text-normal: #f5f5f7;
+  --text-strong: #ffffff;
+  --header-primary: #ffffff;
+  --text-muted: #98989d;
+  --text-subtle: #98989d;
+  --icon-subtle: #98989d;
+  --input-placeholder-text-default: #6e6e73;
+  --text-link: #64d2ff;
+  /* gli stati */
+  --status-danger: #ff453a;
+  --status-positive: #32d74b;
+  --status-warning: #ffd60a;
+  /* i bordi */
+  --ui-border-color: #ffffff29;
+  --border-faint: #ffffff12;
+  --border-subtle: #ffffff29;
+  --border-normal: #ffffff29;
+  --border-strong: #ffffff47;
+  --app-border-frame: #ffffff12;
+  --input-border-default: #ffffff47;
+}
+
+/* DOVE VANNO I PEZZI. La finestra di Discord sta dietro a tutta THE CHAT, dalla barra laterale in poi (`src/discord.m`):
+   nella barra si vedono i server, i canali e il profilo; nel riquadro tutto il resto. Le misure sono quelle di ui/laterale.slint:
+   barra 318, 16 fino al riquadro, 106 sopra (titolo e tre servizi), 48 sotto (versione). */
+#app-title > #title-bar { height: 36px; padding-left: 342px; }
+#rail-nav { width: 68px; padding-top: 74px; padding-bottom: 48px; }
+#sidebar-nav { width: 246px; min-width: 246px; max-width: 246px; padding-top: 74px; padding-bottom: 48px; margin-right: 15px; }
+/* il filo della barra e quello del riquadro: fra i due l'apertura e' continua, e i menu di Discord ci passano sopra interi */
+#sidebar-nav::after { content: ""; position: absolute; top: 0px; bottom: 0px; right: -16px; width: 1px; background: #ffffff; }
+#user-panels-host { left: 8px; bottom: 56px; width: 302px; }
+/* la larghezza della colonna (334 = 318 + 16) la fissa la libreria: qui si toglie solo la maniglia per cambiarla */
+#channel-sidebar-resize { display: none; }
+
+/* CIO' CHE SI APRE SOPRA (impostazioni, finestre di dialogo): dentro il riquadro, sotto la barra in alto; senza, comincia dietro la barra laterale.
+   Le impostazioni, che Discord stacca di 40 dai bordi, lo riempiono: cosi' restano interi anche profilo, ricerca e i testi a destra.
+   Le foto no: Discord le misura su tutta la finestra, e finche' una e' aperta queste regole non valgono (`src/incasso.m`). */
+#layer-trap-user-settings > div > div { padding-left: 334px; padding-top: 36px; }
+#modal { padding-left: 334px; padding-top: 36px; }
+#layer-trap-user-settings > div > div > div, #layer-trap-user-settings > div > div > div > div { padding: 0px; margin: 0px; width: 100%; height: 100%; max-width: 100%; max-height: 100%; border-radius: 0px; }
+
+/* LE SCATOLE, come quelle di THE CHAT: fondo nero, filo chiaro, angoli 10 e 14. */
+#rail-nav, #sidebar-nav { background: #000000; border-width: 0px; }
+#sidebar-nav { border-right-width: 1px; border-color: #ffffff; }
+#app-title > #title-bar { background: #000000; border-width: 0px; }
+#user-panels { background: #000000; border: 1px solid #ffffff29; border-radius: 14px; }
+#composer-scroller { background: #ffffff0a; border: 1px solid #ffffff29; border-radius: 14px; }
+#dm-wrap #dm { border-radius: 10px; }
+#dm-friends-row, #dm-nitro-row, #dm-shop-row-item, #dm-quests { border-radius: 10px; }

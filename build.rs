@@ -8,6 +8,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|s| s == "macos") {
         println!("cargo:rerun-if-changed=src/mac.m");
         cc::Build::new().file("src/mac.m").flag("-fobjc-arc").flag("-Wno-unused-parameter").compile("mac");
+        if std::env::var_os("CARGO_FEATURE_DISCORD").is_some() {
+            println!("cargo:rerun-if-changed=src/discord.m");
+            cc::Build::new().file("src/discord.m").flag("-fobjc-arc").flag("-Wno-unused-parameter").compile("discord");
+            println!("cargo:rustc-link-lib=framework=ApplicationServices");
+        }
         for f in ["AVFoundation", "Accelerate", "AppKit", "AudioToolbox", "CoreMedia", "CoreVideo", "QuartzCore", "UserNotifications"] { println!("cargo:rustc-link-lib=framework={f}"); }
     }
     #[cfg(windows)]

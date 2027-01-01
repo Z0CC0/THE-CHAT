@@ -209,6 +209,10 @@ mod mac {
             ("vero", _) => if let Some((c, t)) = cosa.split_once(',') { sistema::tasto(c.parse().unwrap_or(0), t, 0) },
             ("voci", _) => { annota("voci", &sistema::voci()); }
             ("come", _) => { annota("come", &sistema::come()); }
+            #[cfg(feature = "discord")]
+            ("discord", _) => { annota("discord", &crate::discord::come()); }
+            #[cfg(feature = "discord")]
+            ("discord-muovi", _) => { let n: Vec<f64> = cosa.split(',').filter_map(|x| x.parse().ok()).collect(); if let [passi, x, y] = n[..] { annota("discord-muovi", &crate::discord::muovi(passi as i32, x, y)); } }
             // il pezzo scelto lo sa solo Slint: si copia, negli appunti finti
             ("stato", _) if s.get_scelto().is_empty() => { annota("stato", &stato(ui, "")); }
             ("stato", _) => {

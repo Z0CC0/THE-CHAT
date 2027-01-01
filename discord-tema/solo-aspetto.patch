@@ -1,0 +1,226 @@
+diff --git a/crates/loader/src/lib.rs b/crates/loader/src/lib.rs
+index 920f673..44558dc 100644
+--- a/crates/loader/src/lib.rs
++++ b/crates/loader/src/lib.rs
+@@ -115,6 +115,28 @@ extern "C" fn init() {
+ #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+ fn desktop() {
+    logging();
++   #[cfg(target_os = "macos")]
++   {
++      let home = home();
++      match panic::catch_unwind(AssertUnwindSafe(|| phoenix_runtime_desktop::prepare_look(&home))) {
++         Ok(Ok(())) => log::info!("look: ready"),
++         Ok(Err(err)) => log::error!("look: {err}"),
++         Err(_) => log::error!("look: panicked"),
++      }
++      if env::var_os("SUNBIRD_LOOK_WATCH").is_some() {
++         let _ = std::thread::Builder::new()
++            .name("look-watch".to_owned())
++            .spawn(move || phoenix_runtime_desktop::watch_look(&home));
++      }
++   }
++   #[cfg(not(target_os = "macos"))]
++   everything();
++}
++
++/// What Sunbird does on the other systems.
++#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
++#[cfg_attr(target_os = "macos", expect(dead_code, reason = "the look alone"))]
++fn everything() {
+    #[cfg(windows)]
+    {
+       windows::name_timezone();
+diff --git a/crates/runtime-desktop/src/elements/layout.rs b/crates/runtime-desktop/src/elements/layout.rs
+index c314c37..ccbdf7a 100644
+--- a/crates/runtime-desktop/src/elements/layout.rs
++++ b/crates/runtime-desktop/src/elements/layout.rs
+@@ -623,6 +623,9 @@ unsafe fn style(found: &Found, window: usize, div: *mut u8, depth: usize) {
+    let Some(stack) = (unsafe { found.stack(window) }) else {
+       return;
+    };
++   if has_id && let Some(name) = stack.len().checked_sub(1).and_then(|last| stack.name(last)) {
++      viewer_seen(name);
++   }
+    // SAFETY: the `Div`'s base style, as `interactivity` has it.
+    let base = LazyCell::new(|| unsafe { Boxed::open(base, found) });
+    let mut hover = None;
+@@ -675,6 +678,43 @@ unsafe fn style(found: &Found, window: usize, div: *mut u8, depth: usize) {
+    });
+ }
+ 
++/// Whether THE CHAT holds the media viewer open, as [`viewer_seen`] told it.
++pub(super) fn viewer_open() -> bool {
++   static ASK: std::sync::OnceLock<Option<unsafe extern "C" fn() -> bool>> =
++      std::sync::OnceLock::new();
++   ASK.get_or_init(|| {
++      // SAFETY: looks a symbol up by its name.
++      let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"thechat_foto".as_ptr()) };
++      (!at.is_null())
++         // SAFETY: THE CHAT's library exports it with this signature.
++         .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn() -> bool>(at) })
++   })
++   // SAFETY: a function without arguments that only reads a flag.
++   .is_some_and(|ask| unsafe { ask() })
++}
++
++/// Tells THE CHAT that the media viewer is laid out, so that it gives it the whole window: see
++/// `src/incasso.m` there. Only that it is open: nothing of what it shows.
++fn viewer_seen(name: &[u8]) {
++   static TELL: std::sync::OnceLock<(Option<unsafe extern "C" fn()>, Vec<u8>)> =
++      std::sync::OnceLock::new();
++   let (tell, viewer) = TELL.get_or_init(|| {
++      // SAFETY: looks a symbol up by its name.
++      let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"thechat_visore".as_ptr()) };
++      // SAFETY: THE CHAT's library exports it with this signature.
++      let tell = (!at.is_null())
++         .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, unsafe extern "C" fn()>(at) });
++      let other = std::env::var("THECHAT_VISORE_PROVA").ok().map(String::into_bytes);
++      (tell, other.unwrap_or_else(|| b"media-viewer".to_vec()))
++   });
++   if name == viewer.as_slice()
++      && let Some(tell) = tell
++   {
++      // SAFETY: a function without arguments that only notes the time.
++      unsafe { tell() };
++   }
++}
++
+ /// Runs `apply` for each rule that matches the `Div` whose frame is `depth`,
+ /// once the frame has what the `Div` adds to the path: the elements inside it
+ /// need that of a sheet without container rules too. The rules in effect and
+diff --git a/crates/runtime-desktop/src/elements/path.rs b/crates/runtime-desktop/src/elements/path.rs
+index 895afd7..9abec15 100644
+--- a/crates/runtime-desktop/src/elements/path.rs
++++ b/crates/runtime-desktop/src/elements/path.rs
+@@ -109,7 +109,17 @@ impl<'a> Stack<'a> {
+       // counts its non-null, aligned pointer leads to, an inline one's in the
+       // entry. A pointer a build moved is the risk `ElementLayout::names`
+       // guards against.
+-      (fits && (1..=LONGEST).contains(&len)).then(|| unsafe { slice::from_raw_parts(ptr, len) })
++      let name =
++         (fits && (1..=LONGEST).contains(&len)).then(|| unsafe { slice::from_raw_parts(ptr, len) })?;
++      // THE CHAT: the settings of a server or a channel are laid out as the user's, and take their
++      // rules. While a picture is open nothing that may hold it takes any: it has the whole window.
++      let settings = name.starts_with(b"layer-trap-") && name.ends_with(b"-settings");
++      Some(match name {
++         b"modal" if super::layout::viewer_open() => b"modal-under-viewer",
++         _ if settings && super::layout::viewer_open() => b"layer-under-viewer",
++         _ if settings => b"layer-trap-user-settings",
++         _ => name,
++      })
+    }
+ 
+    /// Every aligned word of the entries, for a number an ID carries.
+diff --git a/crates/runtime-desktop/src/lib.rs b/crates/runtime-desktop/src/lib.rs
+index 869506b..65e92c9 100644
+--- a/crates/runtime-desktop/src/lib.rs
++++ b/crates/runtime-desktop/src/lib.rs
+@@ -815,6 +815,71 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
+    Ok(())
+ }
+ 
++/// THE CHAT's build: the look alone. Only what draws a theme is hooked: no access gate, no
++/// build expiry, no staff switch, no Krisp, no gateway, no HTTP, no plugins, no updates.
++/// The theme is `<home>/themes/<file>`, named in `<home>/themes.json`.
++pub fn prepare_look(home: &Path) -> Result<(), Error> {
++   use health::feature;
++
++   phoenix_runtime::set_platform(&Desktop);
++   let image = phoenix_runtime::target()?;
++   located::load(&image, home);
++   let ix = located::LazyIndex::new(&image);
++   mana_theme::load_persisted(home);
++   // how GPUI lays its elements out, which the rules below read
++   let _ = gpui::locate(&ix);
++   feature("targeted_redraw", || redraw::install(&image, &ix));
++   modal::install(&image, &ix);
++   feature("gpui_font", || gpui_font::install(&image, &ix));
++   feature("mana_theme", || mana_theme::install(&image, &ix));
++   feature("gpui_theme", || gpui_theme::install(&image, &ix));
++   feature("element_rules", || elements::install(&image, &ix));
++   feature("window_frames", || frames::install(&ix));
++   // THE CHAT's sidebar opening (318) and the gap before its panel (16): see the-chat.theme.css
++   sidebar::fix_width(334.0);
++   feature("sidebar", || sidebar::install(&image, &ix));
++   feature("os_redraw", || Os::install(&image, &ix));
++   health::log_summary();
++   located::save();
++   Ok(())
++}
++
++/// Shows the theme again when its file changes, while THE CHAT's theme is being written.
++pub fn watch_look(home: &Path) {
++   let dir = home.join("themes");
++   let stamp = || {
++      std::fs::read_dir(&dir)
++         .into_iter()
++         .flatten()
++         .flatten()
++         .filter_map(|entry| entry.metadata().ok()?.modified().ok())
++         .max()
++   };
++   let mut last = stamp();
++   loop {
++      std::thread::sleep(std::time::Duration::from_millis(700));
++      let now = stamp();
++      if now != last {
++         last = now;
++         log::info!("look: reloaded, {:?}", mana_theme::reload_active());
++      }
++      // With a file named `record` in `home`, the IDs of the containers Discord lays out, for writing
++      // element rules. IDs only, and every number in them is dropped: no text, no account, no channel.
++      if home.join("record").exists() {
++         elements::record(true, false);
++         if let Ok(json) = serde_json::to_string(&elements::recorded()) {
++            let mut safe = String::with_capacity(json.len());
++            let mut run = 0;
++            for c in json.chars() {
++               run = if c.is_ascii_digit() { run + 1 } else { 0 };
++               if run <= 5 { safe.push(c); }
++            }
++            let _ = std::fs::write(home.join("elements.json"), safe);
++         }
++      }
++   }
++}
++
+ /// Opens the access gate for testing Discord without the plugin runtime.
+ pub fn open_gate_only(home: &Path) -> Result<(), Error> {
+    phoenix_runtime::set_platform(&Desktop);
+diff --git a/crates/runtime-desktop/src/sidebar.rs b/crates/runtime-desktop/src/sidebar.rs
+index aea0981..d39c09b 100644
+--- a/crates/runtime-desktop/src/sidebar.rs
++++ b/crates/runtime-desktop/src/sidebar.rs
+@@ -47,6 +47,8 @@ type HandleFn = unsafe extern "C" fn(f32) -> f32;
+ pub const RAIL_BORDER: f32 = 1.0;
+ 
+ static COLLAPSED: AtomicBool = AtomicBool::new(false);
++/// THE CHAT's build: the width the layout uses in place of the saved one, as `f32` bits.
++static FIXED: AtomicU32 = AtomicU32::new(0);
+ /// What the last publish added past the sidebar for the folder column, as
+ /// `f32` bits.
+ static PUBLISHED_EXTRA: AtomicU32 = AtomicU32::new(0);
+@@ -265,6 +267,11 @@ pub fn collapse(hold: bool) -> bool {
+    true
+ }
+ 
++/// THE CHAT's build: lays the sidebar out `width` px wide, rail included. The user's own width stays saved.
++pub fn fix_width(width: f32) {
++   FIXED.store(width.to_bits(), Ordering::Release);
++}
++
+ /// Whether a plugin holds the sidebar collapsed.
+ pub fn collapsed() -> bool {
+    COLLAPSED.load(Ordering::Acquire)
+@@ -285,6 +292,10 @@ unsafe extern "C" fn width_detour(root: *const c_void, cx: *const c_void) -> f32
+    let Some(layout) = LAYOUT.get() else {
+       return saved();
+    };
++   let fixed = f32::from_bits(FIXED.load(Ordering::Acquire));
++   if fixed > 0.0 {
++      return fixed;
++   }
+    let row = crate::rail_row::active();
+    let collapsed = collapsed();
+    let width = match layout {

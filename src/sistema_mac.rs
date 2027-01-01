@@ -42,7 +42,7 @@ extern "C" {
 }
 
 fn c(t: impl AsRef<[u8]>) -> CString { CString::new(t.as_ref().iter().copied().filter(|b| *b != 0).collect::<Vec<_>>()).unwrap_or_default() }
-fn mio(p: *mut c_char) -> Option<String> {
+pub fn mio(p: *mut c_char) -> Option<String> {
     if p.is_null() { return None }
     let t = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
     unsafe { free(p.cast()) };
@@ -110,6 +110,8 @@ pub fn parti(ui: &Principale) {
         let Some(vista) = vista else { return parti(&ui) };
         menu();
         unsafe { mac_parti(racconta, vista, prove::in_prova()) }
+        #[cfg(feature = "discord")]
+        crate::discord::parti(&ui, vista);
     });
 }
 

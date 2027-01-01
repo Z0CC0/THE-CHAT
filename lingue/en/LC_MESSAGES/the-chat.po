@@ -1646,3 +1646,32 @@ msgstr "the key of the secrets is missing from the Keychain"
 
 msgid "il Portachiavi non ha salvato la chiave"
 msgstr "the Keychain did not save the key"
+
+# discord
+
+msgid "Discord non è installato"
+msgstr "Discord is not installed"
+
+msgid "Serve un permesso"
+msgstr "A permission is needed"
+
+msgid "Discord è chiuso"
+msgstr "Discord is closed"
+
+msgid "Discord sta arrivando…"
+msgstr "Discord is on its way…"
+
+msgid "Installa Discord e torna qui: THE CHAT mostra il programma di Discord, non lo sostituisce."
+msgstr "Install Discord and come back here: THE CHAT shows Discord's own app, it does not replace it."
+
+msgid "Per mettere Discord in questo riquadro THE CHAT deve poterne spostare la finestra. In Impostazioni di Sistema accendi THE CHAT with Discord alla voce «Accessibilità». Non legge ciò che Discord mostra."
+msgstr "To place Discord in this frame, THE CHAT must be able to move its window. In System Settings turn on THE CHAT with Discord under “Accessibility”. It does not read what Discord shows."
+
+msgid "Si apre qui dentro. Resta un programma a parte, con il suo accesso."
+msgstr "It opens in here. It stays a separate app, with its own login."
+
+msgid "DAI IL PERMESSO"
+msgstr "GIVE THE PERMISSION"
+
+msgid "APRI DISCORD"
+msgstr "OPEN DISCORD"

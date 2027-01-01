@@ -4,7 +4,7 @@ import { Tocco } from "menu.slint";
 import { Tema } from "tema.slint";
 import { Stato, VoceChat, VoceTrovata } from "stato.slint";
 import { Detto, Contatore, Tondo } from "comuni.slint";
-import { IconaNuvolette, IconaIndietro, IconaAvanti, IconaArchivio, IconaFreccine, IconaImpostazioni, IconaWhatsApp, IconaTelegram } from "icone.slint";
+import { IconaNuvolette, IconaIndietro, IconaAvanti, IconaArchivio, IconaFreccine, IconaImpostazioni, IconaWhatsApp, IconaTelegram, IconaDiscord } from "icone.slint";
 
 component TastoTesta inherits Rectangle {
     in property <bool> attivo;
@@ -30,7 +30,7 @@ component Ingranaggio inherits TastoTesta {
 component Servizio inherits Rectangle {
     in property <int> id;
     in property <int> non-letti;
-    property <bool> attivo: Stato.servizio == self.id;
+    property <bool> attivo: self.id == 2 ? Stato.vista == "discord" : Stato.servizio == self.id && Stato.vista != "discord";
     property <color> colore: self.attivo || tocco.has-hover ? Tema.bianco : Tema.testo-fioco;
     horizontal-stretch: 1;
     height: Stato.barra-ridotta ? (self.non-letti > 0 ? 57px : 42px) : 44px;
@@ -39,8 +39,8 @@ component Servizio inherits Rectangle {
     border-color: self.attivo || tocco.has-hover ? Tema.filo : Tema.filo-fioco;
     background: self.attivo ? Tema.velo-10 : tocco.has-hover ? Tema.velo-04 : transparent;
     animate border-color, background { duration: Tema.durata; easing: cubic-bezier(0.32, 0.72, 0, 1); }
-    tocco := TouchArea { mouse-cursor: pointer; clicked => { Stato.scegli-servizio(root.id); } }
-    Detto { testo: root.id == 0 ? "WhatsApp" : "Telegram"; }
+    tocco := TouchArea { mouse-cursor: pointer; clicked => { if root.id == 2 { Stato.vista = "discord"; } else { Stato.scegli-servizio(root.id); } } }
+    Detto { testo: root.id == 0 ? "WhatsApp" : root.id == 1 ? "Telegram" : "Discord"; }
     property <length> insieme: self.non-letti > 0 ? (Stato.barra-ridotta ? 43px : 31px + conto.width) : 22px;
     if root.id == 0: IconaWhatsApp {
         colore: root.colore;
@@ -48,6 +48,11 @@ component Servizio inherits Rectangle {
         y: Stato.barra-ridotta ? (parent.height - root.insieme) / 2 : (parent.height - self.height) / 2;
     }
     if root.id == 1: IconaTelegram {
+        colore: root.colore;
+        x: Stato.barra-ridotta ? (parent.width - self.width) / 2 : (parent.width - root.insieme) / 2;
+        y: Stato.barra-ridotta ? (parent.height - root.insieme) / 2 : (parent.height - self.height) / 2;
+    }
+    if root.id == 2: IconaDiscord {
         colore: root.colore;
         x: Stato.barra-ridotta ? (parent.width - self.width) / 2 : (parent.width - root.insieme) / 2;
         y: Stato.barra-ridotta ? (parent.height - root.insieme) / 2 : (parent.height - self.height) / 2;
@@ -170,7 +175,13 @@ component RigaVai inherits Rectangle {
 
 export component Laterale inherits Rectangle {
     property <bool> ridotta: Stato.barra-ridotta;
-    width: self.ridotta ? 86px : 266px;
+    // con Discord vestito la barra e' un po' piu' larga, e non si riduce: tiene i server e i canali
+    property <bool> discord: Stato.vista == "discord" && Stato.discord-vestito;
+    property <bool> era-ridotta;
+    changed discord => { if self.discord { self.era-ridotta = Stato.barra-ridotta; Stato.barra-ridotta = false; } else { Stato.barra-ridotta = self.era-ridotta; } }
+    out property <length> lato-y: lato.absolute-position.y;
+    out property <length> lato-alto: lato.height;
+    width: self.ridotta ? 86px : self.discord ? 320px : 266px;
     border-width: 1px;
     border-color: Tema.filo;
     border-radius: Tema.raggio-g;
@@ -199,7 +210,7 @@ export component Laterale inherits Rectangle {
             VerticalLayout { alignment: center; Ingranaggio { } }
             VerticalLayout {
                 alignment: center;
-                stringi := TastoTesta {
+                if !root.discord: stringi := TastoTesta {
                     detto: @tr("Riduci la barra");
                     // la ricerca sparisce con la barra: non deve restare a nascondere le chat
                     premuto => { Stato.barra-ridotta = true; Stato.cercato = ""; Stato.cerca(""); }
@@ -229,16 +240,18 @@ export component Laterale inherits Rectangle {
             spacing: 8px;
             Servizio { id: 0; non-letti: Stato.non-letti-whatsapp; }
             Servizio { id: 1; non-letti: Stato.non-letti-telegram; }
+            if Stato.con-discord: Servizio { id: 2; non-letti: Stato.non-letti-discord; }
         }
         if root.ridotta: VerticalLayout {
             spacing: 8px;
             Servizio { id: 0; non-letti: Stato.non-letti-whatsapp; }
             Servizio { id: 1; non-letti: Stato.non-letti-telegram; }
+            if Stato.con-discord: Servizio { id: 2; non-letti: Stato.non-letti-discord; }
         }
         Rectangle { height: 10px; }
 
         // LA RICERCA
-        if !root.ridotta: VerticalLayout {
+        if !root.ridotta && !root.discord: VerticalLayout {
             padding-bottom: 8px;
             Rectangle {
                 height: 34px;
@@ -269,27 +282,33 @@ export component Laterale inherits Rectangle {
         }
 
         // DOVE SI E': le archiviate o un gruppo, con la via per tornare
-        if Stato.luogo != "": RigaVai { indietro: true; scritta: Stato.luogo; premuto => { Stato.indietro(); } }
+        if Stato.luogo != "" && !root.discord: RigaVai { indietro: true; scritta: Stato.luogo; premuto => { Stato.indietro(); } }
 
         // DOVE SI CERCA, su Telegram: due ricerche diverse, mai insieme
-        if Stato.cerca-modi: HorizontalLayout {
+        if Stato.cerca-modi && !root.discord: HorizontalLayout {
             spacing: 6px;
             DoveCerca { scritta: @tr("Rubrica"); accesa: Stato.cerca-modo == 0; premuto => { Stato.cerca-in(0); } }
             DoveCerca { scritta: "Telegram"; accesa: Stato.cerca-modo == 1; premuto => { Stato.cerca-in(1); } }
         }
 
         // LE CHAT
-        elenco := Flickable {
+        // con Discord vestito, qui dietro ci sono i suoi server e i suoi canali
+        lato := Rectangle {
             vertical-stretch: 1;
-            content-width: self.width;
-            VerticalLayout {
-                alignment: start;
-                spacing: 3px;
-                if Stato.archiviate > 0: RigaVai { scritta: @tr("Archiviate"); non-letti: Stato.archiviate-non-letti; premuto => { Stato.apri-archivio(); } }
-                for v in Stato.chat: RigaChat { voce: v; }
-                for v in Stato.trovati: RigaTrovata { voce: v; }
-                if Stato.cerca-detto != "": Text { text: Stato.cerca-detto; color: Tema.testo-spento; font-size: 12px * Tema.k; horizontal-alignment: center; min-height: 40px; vertical-alignment: center; wrap: word-wrap; }
-                if Stato.chat.length == 0 && Stato.trovati.length == 0 && Stato.cerca-detto == "": Text { text: Stato.barra-ridotta ? "—" : Stato.passo != "" ? @tr("{} non è collegato", Stato.servizio == 0 ? "WhatsApp" : "Telegram") : Stato.elenco-vuoto; color: Tema.testo-spento; font-size: 12px * Tema.k; horizontal-alignment: center; min-height: 40px; vertical-alignment: center; wrap: word-wrap; }
+            elenco := Flickable {
+                visible: !root.discord;
+                width: 100%;
+                height: 100%;
+                content-width: self.width;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 3px;
+                    if Stato.archiviate > 0: RigaVai { scritta: @tr("Archiviate"); non-letti: Stato.archiviate-non-letti; premuto => { Stato.apri-archivio(); } }
+                    for v in Stato.chat: RigaChat { voce: v; }
+                    for v in Stato.trovati: RigaTrovata { voce: v; }
+                    if Stato.cerca-detto != "": Text { text: Stato.cerca-detto; color: Tema.testo-spento; font-size: 12px * Tema.k; horizontal-alignment: center; min-height: 40px; vertical-alignment: center; wrap: word-wrap; }
+                    if Stato.chat.length == 0 && Stato.trovati.length == 0 && Stato.cerca-detto == "": Text { text: Stato.barra-ridotta ? "—" : Stato.passo != "" ? @tr("{} non è collegato", Stato.servizio == 0 ? "WhatsApp" : "Telegram") : Stato.elenco-vuoto; color: Tema.testo-spento; font-size: 12px * Tema.k; horizontal-alignment: center; min-height: 40px; vertical-alignment: center; wrap: word-wrap; }
+                }
             }
         }
 

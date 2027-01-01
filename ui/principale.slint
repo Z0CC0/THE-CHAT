@@ -6,6 +6,7 @@ import { Conversazione, Visore } from "conversazione.slint";
 import { Accesso } from "accesso.slint";
 import { MenuDestro, Inoltra, NuovoSondaggio } from "menu.slint";
 import { Impostazioni } from "impostazioni.slint";
+import { VistaDiscord } from "discord.slint";
 
 export { Stato, VoceChat, Messaggio, VoceSticker, Tema }
 
@@ -32,13 +33,34 @@ export component Principale inherits Window {
     in property <bool> in-prova;
     no-frame: Platform.os != OperatingSystemType.macos || root.in-prova;
     resize-border-width: 5px;
-    min-width: 900px;
-    min-height: 600px;
+    // se Discord non si stringe tanto, la finestra non va sotto a cio' che gli serve
+    min-width: root.discord-davanti ? max(900px, Stato.discord-largo * 1px + (Stato.discord-vestito ? 34px : 48px + (Stato.barra-ridotta ? 86px : 266px))) : 900px;
+    min-height: root.discord-davanti ? max(600px, Stato.discord-alto * 1px + 52px) : 600px;
     preferred-width: 1280px;
     preferred-height: 760px;
     default-font-family: Tema.carattere;
     default-font-size: 14px * Tema.k;
     default-font-weight: 500;
+
+    // DISCORD sta dietro alla finestra, e il riquadro gli apre un buco: quando qualcosa ci si disegna sopra, si chiude
+    property <bool> discord-davanti: Stato.con-discord && Stato.vista == "discord" && Stato.menu == "" && Stato.inoltra == "" && !Stato.sondaggio-aperto;
+    public function posa-discord() {
+        Stato.discord-lato(Stato.discord-vestito, barra.absolute-position.x + 1px, barra.lato-y, barra.width - 2px, barra.lato-alto);
+        Stato.discord-posto(root.discord-davanti, riquadro.absolute-position.x, riquadro.absolute-position.y, riquadro.width, riquadro.height, Tema.raggio-g - 1px);
+    }
+    property <length> discord-b: barra.width;
+    property <length> discord-c: barra.lato-alto;
+    property <bool> discord-v: Stato.discord-vestito;
+    changed discord-b => { root.posa-discord(); }
+    changed discord-c => { root.posa-discord(); }
+    changed discord-v => { root.posa-discord(); }
+    property <length> discord-x: riquadro.absolute-position.x;
+    property <length> discord-l: riquadro.width;
+    property <length> discord-a: riquadro.height;
+    changed discord-davanti => { root.posa-discord(); }
+    changed discord-x => { root.posa-discord(); }
+    changed discord-l => { root.posa-discord(); }
+    changed discord-a => { root.posa-discord(); }
 
     // il righello: dove cade un carattere di un testo. Non si vede
     property <length> alta: self.height;
@@ -82,13 +104,13 @@ export component Principale inherits Window {
             padding-right: 16px;
             padding-bottom: 16px;
             spacing: 14px;
-            Laterale { }
+            barra := Laterale { }
             Rectangle {
                 horizontal-stretch: 1;
                 border-width: 1px;
                 border-color: Tema.filo;
                 border-radius: Tema.raggio-g;
-                Rectangle {
+                riquadro := Rectangle {
                     x: 1px;
                     y: 1px;
                     width: parent.width - 2px;
@@ -100,6 +122,7 @@ export component Principale inherits Window {
                     if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo != "": Accesso { }
                     if Stato.vista == "chat" && Stato.aperta == "" && Stato.passo == "": Text { text: @tr("Scegli una chat"); color: Tema.testo-spento; font-size: 14px * Tema.k; }
                     if Stato.vista == "impostazioni": Impostazioni { }
+                    if Stato.vista == "discord": VistaDiscord { }
                     property <string> guardata: Stato.vista;
                     changed guardata => { Stato.sguardo(); }
                     if Stato.avviso != "": Rectangle {

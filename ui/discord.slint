@@ -1,0 +1,32 @@
+// DISCORD: cio' che si legge nel riquadro finche' la sua finestra non c'e'. Solo nell'edizione con Discord.
+import { Tema } from "tema.slint";
+import { Stato } from "stato.slint";
+import { Tasto } from "comuni.slint";
+
+export component VistaDiscord inherits Rectangle {
+    if Stato.discord-stato != 0: VerticalLayout {
+        alignment: center;
+        spacing: 16px;
+        padding: 40px;
+        Text {
+            text: Stato.discord-stato == 1 ? @tr("Discord non è installato") : Stato.discord-stato == 2 ? @tr("Serve un permesso") : Stato.discord-stato == 3 ? @tr("Discord è chiuso") : @tr("Discord sta arrivando…");
+            color: Tema.testo;
+            font-size: 20px * Tema.k;
+            font-weight: 800;
+            horizontal-alignment: center;
+        }
+        if Stato.discord-stato != 4: Text {
+            text: Stato.discord-stato == 1 ? @tr("Installa Discord e torna qui: THE CHAT mostra il programma di Discord, non lo sostituisce.")
+                : Stato.discord-stato == 2 ? @tr("Per mettere Discord in questo riquadro THE CHAT deve poterne spostare la finestra. In Impostazioni di Sistema accendi THE CHAT with Discord alla voce «Accessibilità». Non legge ciò che Discord mostra.")
+                : @tr("Si apre qui dentro. Resta un programma a parte, con il suo accesso.");
+            color: Tema.testo-fioco;
+            font-size: 13px * Tema.k;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if Stato.discord-stato == 2 || Stato.discord-stato == 3: HorizontalLayout {
+            alignment: center;
+            Tasto { scritta: Stato.discord-stato == 2 ? @tr("DAI IL PERMESSO") : @tr("APRI DISCORD"); principale: true; premuto => { Stato.discord-fai(Stato.discord-stato == 2 ? 1 : 0); } }
+        }
+    }
+}

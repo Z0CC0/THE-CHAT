@@ -24,6 +24,10 @@ path = "src/bin/motore.rs"
 name = "thechat"
 path = "src/bin/terminale.rs"
 
+[features]
+# l'edizione con Discord dentro la finestra: un programma a parte (`macos/costruisci.sh discord`). Senza, di Discord non c'e' niente
+discord = []
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
