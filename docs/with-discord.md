@@ -5,8 +5,7 @@
 > it. If you use it, the risk is yours. Not affiliated with Discord.
 
 **THE CHAT with Discord** is a separate app, for people who want all three in one window. THE CHAT, the normal one, has none of this inside.
-There is no download yet: it has to be [built](#build-it). On the Mac it has been used with the real Discord. On Windows only the docking is done, tried with a
-fake Discord.
+There is no download yet: it has to be [built](#build-it). It has been used with the real Discord on Windows 11 and on macOS 27.
 
 You bring Discord yourself: **THE CHAT does not contain Discord and does not download it.**
 
@@ -28,7 +27,7 @@ What to know before trying it:
 - Discord stays a separate process with its own weight, and its own login;
 - quit the Discord you installed first: if it is already open, the Mac shows it as it is, without the look of THE CHAT; Windows asks you to close it;
 - on the Mac, a Discord signed with Apple's hardened runtime does not accept the look either, and is shown as it is;
-- Phoenix changes often, and a new version can break the look until THE CHAT is updated. On the Mac it was tried with version 2.0.102043 on macOS 27.
+- Phoenix changes often, and a new version can break the look until THE CHAT is updated. It was tried with version 2.0.102043.
 
 To remove it, delete the app and the folder `~/Library/Application Support/THE CHAT Discord`; on Windows `%LOCALAPPDATA%\THE CHAT Discord`.
 
@@ -45,7 +44,8 @@ python3.13 prove/discord.py          # the docking, with a fake Discord
 An app built on your own Mac opens with a click. It is not notarized by Apple: copied to another Mac, it must be allowed in
 System Settings → Privacy & Security.
 
-**Windows**, from Git Bash, after the steps in [Building and testing](building.md). The look needs `clang-cl` and `llvm-lib`, from [LLVM](https://llvm.org):
+**Windows**, from Git Bash, after the steps in [Building and testing](building.md). The look needs Rust 1.98 or newer, and `clang-cl` and `llvm-lib`
+from [LLVM](https://llvm.org):
 
 ```
 sh discord-tema/costruisci-windows.sh   # once: downloads Sunbird's source, applies our changes and builds the look

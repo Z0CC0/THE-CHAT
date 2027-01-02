@@ -4,7 +4,7 @@
 
 ### Added
 - A second app, **THE CHAT with Discord**, only built from source for now: Discord shows inside the window, next to WhatsApp and Telegram, with the look
-  of THE CHAT. On the Mac it works with the real Discord; on Windows the docking is done and tried with a fake one. You bring your own Discord
+  of THE CHAT, on Windows and on the Mac. You bring your own Discord
   Phoenix: THE CHAT neither contains it nor downloads it. Discord forbids modified clients: read [the warning](docs/with-discord.md) first. THE CHAT
   itself does not change.
 

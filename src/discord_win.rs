@@ -147,8 +147,10 @@ fn prepara_tema() -> Option<(PathBuf, PathBuf)> {
 fn apri(exe: &Path) -> windows::core::Result<()> {
     // senza, Discord si aprirebbe per conto suo
     let incasso = accanto("thechat_incasso.dll").ok_or_else(|| windows::core::Error::from_hresult(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult()))?;
-    let tema = prepara_tema();
-    let vestito = tema.is_some() || (crate::prove::coi_gesti() && std::env::var_os("THECHAT_DISCORD_VESTITO").is_some());
+    // una prova decide se vestirlo; il finto si dice vestito anche senza il tema costruito
+    let chiesto = !crate::prove::coi_gesti() || std::env::var_os("THECHAT_DISCORD_VESTITO").is_some();
+    let tema = if chiesto { prepara_tema() } else { None };
+    let vestito = tema.is_some() || (chiesto && crate::prove::coi_gesti());
     let mut amb: Vec<u16> = Vec::new();
     let mut voce = |n: &std::ffi::OsStr, v: &std::ffi::OsStr| { amb.extend(n.encode_wide()); amb.push(b'=' as u16); amb.extend(v.encode_wide()); amb.push(0) };
     for (n, v) in std::env::vars_os().filter(|(n, _)| n != patto::CASA && n != "PHOENIX_HOME") { voce(&n, &v) }

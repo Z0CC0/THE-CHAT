@@ -4,3 +4,4 @@ data-discord/
 tdlib/
 /*.exe
 *.vecchia
+__pycache__/

@@ -144,10 +144,10 @@ the error says how many.
   A Discord signed with the hardened runtime loads no library of ours: it opens as it is, and its signature is not removed.
   THE CHAT never contains nor downloads Discord: the user brings it. Sunbird is EUPL-1.2: a release that carries the library must publish its changed source, here the patch and
   the commit in `discord-tema/costruisci.sh`.
-- **The same edition on Windows** (`sh strumenti/costruisci.sh discord`, in `target/discord/release`; packages with `python strumenti/pacco.py discord`): so far tried
-  only with a fake Discord, and without the theme. It has its own data folder, port (8798) and window name, so it runs beside THE CHAT. `src/discord_win.rs` finds Discord Phoenix, shows the
+- **The same edition on Windows** (`sh strumenti/costruisci.sh discord`, in `target/discord/release`; packages with `python strumenti/pacco.py discord`): used
+  with the real Discord Phoenix 2.0.102043. It has its own data folder, port (8798) and window name, so it runs beside THE CHAT. `src/discord_win.rs` finds Discord Phoenix, shows the
   warning once, starts it suspended and has it load two libraries before its first line (`QueueUserAPC`): `thechat_incasso.dll` (`src/incasso-windows`) and the theme, `phoenix.dll`
-  (`sh discord-tema/costruisci-windows.sh`, which needs `clang-cl`). Everything lives in memory: no copy is made and no file of Discord changes. Discord's window becomes owned
+  (`sh discord-tema/costruisci-windows.sh`, which needs LLVM's `clang-cl` and Rust 1.98 or newer). Everything lives in memory: no copy is made and no file of Discord changes. Discord's window becomes owned
   by THE CHAT's, sits over the panel and is cut to it with a window region; what the two halves say to each other is in `src/incasso-windows/src/patto.rs`. Moving THE CHAT
   waits for Discord to be in place, 120 ms at most, so they move together and a stuck Discord does not stop THE CHAT. Closing asks Discord to quit, also while it is still starting, and waits ten seconds at most; a job object ends it if THE CHAT
   dies, and leaves alone the programs Discord opened. Run from the build, its data are in `data-discord/`. A Discord already open on its own is never touched, and a second one is never opened on the same data. `python prove/discord_windows.py` tries all this on the
