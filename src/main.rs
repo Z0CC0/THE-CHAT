@@ -20,7 +20,7 @@ use the_chat::{pc, sistema};
 
 slint::include_modules!();
 
-#[cfg(all(feature = "discord", target_os = "macos"))]
+#[cfg(feature = "discord")]
 mod discord;
 #[cfg_attr(target_os = "macos", path = "filmato_mac.rs")]
 mod filmato;
@@ -1562,7 +1562,7 @@ fn collega(ui: &Principale) {
     s.set_sticker(quadri.into());
     s.set_passo("attesa".into());
     s.set_passo_detto(tr("Un momento…").into());
-    #[cfg(all(feature = "discord", target_os = "macos"))]
+    #[cfg(feature = "discord")]
     discord::collega(ui);
     s.on_chiudi(chiudi);
     s.on_scegli_servizio(|q| { con(|f, ui| { let s = ui.global::<Stato>(); if q != s.get_servizio() { if f.occupata(ui) { return } f.lascia(ui) } s.set_servizio(q); s.set_passo_errore("".into()); s.set_vista("chat".into()); f.vai(ui, Luogo::Chat) }); });
@@ -1737,7 +1737,7 @@ fn chiudi_o_nascondi() {
 /// Alla chiusura la bozza si salva, e il motore si spegne se deve.
 fn chiudi() {
     if CHIUDO.swap(true, Ordering::Relaxed) { return }
-    #[cfg(all(feature = "discord", target_os = "macos"))]
+    #[cfg(feature = "discord")]
     discord::lascia();
     let cosa = con(|f, ui| {
         f.ferma(ui);
@@ -1758,7 +1758,12 @@ fn chiudi() {
     };
     // non basta chiedere al giro degli eventi di finire: se non lo fa, la finestra resta in memoria e non se ne apre un'altra
     #[cfg(not(target_os = "macos"))]
-    { ultime(); std::process::exit(0) }
+    {
+        ultime();
+        #[cfg(feature = "discord")]
+        discord::aspetta();
+        std::process::exit(0)
+    }
     // macOS vuole che il giro continui, e dopo la chiusura non deve restare nessun processo
     #[cfg(target_os = "macos")]
     { sistema::togli_avvisi(); std::thread::spawn(move || { let sentito = ultime(); sistema::aspetta_il_motore(sentito); sistema::fine() }); }
@@ -1786,6 +1791,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     ui.show()?;
+    #[cfg(all(windows, feature = "discord"))]
+    discord::appena_c_e(&ui);
     let w = ui.as_weak();
     slint::Timer::single_shot(Duration::from_millis(50), move || sistema::angoli_tondi(&w.unwrap()));
     slint::run_event_loop_until_quit()?;

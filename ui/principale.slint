@@ -26,7 +26,7 @@ component TastoFinestra inherits Rectangle {
 }
 
 export component Principale inherits Window {
-    title: "THE CHAT";
+    title: Stato.con-discord && Platform.os == OperatingSystemType.windows ? "THE CHAT with Discord" : "THE CHAT";
     icon: @image-url("immagini/icona.png");
     background: Tema.nero;
     // una prova sul Mac sta fuori dallo schermo: con la cornice macOS la riporta dentro

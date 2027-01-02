@@ -19,10 +19,11 @@ fn main() {
     {
         println!("cargo:rerun-if-changed=ui/immagini/icona.ico");
         let mut r = winresource::WindowsResource::new();
+        let nome = if std::env::var_os("CARGO_FEATURE_DISCORD").is_some() { "THE CHAT with Discord" } else { "THE CHAT" };
         r.set_icon("ui/immagini/icona.ico")
-            .set("FileDescription", "THE CHAT")
-            .set("ProductName", "THE CHAT")
-            .set("InternalName", "THE CHAT")
+            .set("FileDescription", nome)
+            .set("ProductName", nome)
+            .set("InternalName", nome)
             // l'heap «a segmenti» di Windows: a parita' di lavoro impegna meno memoria
             .set_manifest(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><asmv3:application xmlns:asmv3="urn:schemas-microsoft-com:asm.v3"><asmv3:windowsSettings xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings"><heapType>SegmentHeap</heapType></asmv3:windowsSettings></asmv3:application></assembly>"#);

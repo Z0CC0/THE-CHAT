@@ -125,7 +125,7 @@ the error says how many.
 - `src/mac.m` is what Slint does not give on the Mac: notifications, menu bar icon, menus, closing, file panels, video, audio, microphone. It is called by
   `src/sistema_mac.rs`, `src/filmato_mac.rs` and `src/microfono.rs`. `vendor/softbuffer` is changed in one file, `src/backends/cg.rs`: without it,
   scrolling costs almost three times the CPU.
-- **The edition with Discord** is another app, `THE CHAT with Discord`, for now only on the Mac: `macos/costruisci.sh discord` (`discord mia` is the same app under the name THE CHAT, for the owner's Mac), cargo feature `discord`, in
+- **The edition with Discord** is another app, `THE CHAT with Discord`, on the Mac `macos/costruisci.sh discord` (`discord mia` is the same app under the name THE CHAT, for the owner's Mac), cargo feature `discord`, in
   `src/discord.rs`, `src/discord.m` and `ui/discord.slint`. Without the feature nothing of it is compiled except the Slint screen, which never shows. Discord stays its own
   program, not modified: its window is moved behind THE CHAT with the Accessibility permission, and THE CHAT opens a hole in front of it. It reads
   nothing of what Discord shows, and never talks to its servers. While Discord is attached THE CHAT drives its own dragging, so the two windows move together, and the green button
@@ -144,6 +144,14 @@ the error says how many.
   A Discord signed with the hardened runtime loads no library of ours: it opens as it is, and its signature is not removed.
   THE CHAT never contains nor downloads Discord: the user brings it. Sunbird is EUPL-1.2: a release that carries the library must publish its changed source, here the patch and
   the commit in `discord-tema/costruisci.sh`.
+- **The same edition on Windows** (`sh strumenti/costruisci.sh discord`, in `target/discord/release`; packages with `python strumenti/pacco.py discord`): so far tried
+  only with a fake Discord, and without the theme. It has its own data folder, port (8798) and window name, so it runs beside THE CHAT. `src/discord_win.rs` finds Discord Phoenix, shows the
+  warning once, starts it suspended and has it load two libraries before its first line (`QueueUserAPC`): `thechat_incasso.dll` (`src/incasso-windows`) and the theme, `phoenix.dll`
+  (`sh discord-tema/costruisci-windows.sh`, which needs `clang-cl`). Everything lives in memory: no copy is made and no file of Discord changes. Discord's window becomes owned
+  by THE CHAT's, sits over the panel and is cut to it with a window region; what the two halves say to each other is in `src/incasso-windows/src/patto.rs`. Moving THE CHAT
+  waits for Discord to be in place, 120 ms at most, so they move together and a stuck Discord does not stop THE CHAT. Closing asks Discord to quit, also while it is still starting, and waits ten seconds at most; a job object ends it if THE CHAT
+  dies, and leaves alone the programs Discord opened. Run from the build, its data are in `data-discord/`. A Discord already open on its own is never touched, and a second one is never opened on the same data. `python prove/discord_windows.py` tries all this on the
+  main screen with a fake Discord, and never looks for the real one.
 - `macos/Sources` is the previous window, in SwiftUI: built with `macos/costruisci.sh nativa`, it no longer follows every change.
 - On Windows the engine shows the notifications; on the Mac `/attendi` gives them (field `avvisi`) and the window shows them.
 - `lingue\` holds the two languages. In the code a text is written in Italian, which is its key: `@tr("…")` in `ui\`, `tr("…")` or

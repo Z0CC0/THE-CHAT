@@ -81,7 +81,7 @@ mod fumetto {
                 d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO;
                 d.uCallbackMessage = DALL_ICONA;
                 d.dwInfoFlags = if a.suono { NIIF_NONE } else { NIIF_NOSOUND };
-                scrivi(&mut d.szTip, "THE CHAT");
+                scrivi(&mut d.szTip, if cfg!(feature = "discord") { "THE CHAT with Discord" } else { "THE CHAT" });
                 scrivi(&mut d.szInfoTitle, &a.titolo);
                 scrivi(&mut d.szInfo, if a.testo.is_empty() { " " } else { &a.testo });
                 // SAFETY: l'icona e' una risorsa del programma (la 1, messa da build.rs) o quella di serie di Windows.

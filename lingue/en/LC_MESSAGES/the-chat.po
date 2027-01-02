@@ -1585,8 +1585,8 @@ msgstr "message deleted only for you in"
 
 # l'installatore
 
-msgid "Installo THE CHAT {} in\n{}\n\ncon un collegamento sul desktop e uno nel menu Start."
-msgstr "Installing THE CHAT {} in\n{}\n\nwith a shortcut on the desktop and one in the Start menu."
+msgid "Installo {} {} in\n{}\n\ncon un collegamento sul desktop e uno nel menu Start."
+msgstr "Installing {} {} in\n{}\n\nwith a shortcut on the desktop and one in the Start menu."
 
 msgid "Non riesco a scrivere i file: {}\n\nSe THE CHAT è aperta, chiudila e riprova."
 msgstr "Cannot write the files: {}\n\nIf THE CHAT is open, close it and try again."
@@ -1654,6 +1654,21 @@ msgstr "Discord is not installed"
 
 msgid "Serve un permesso"
 msgstr "A permission is needed"
+
+msgid "Prima di aprire Discord"
+msgstr "Before opening Discord"
+
+msgid "Discord è già aperto"
+msgstr "Discord is already open"
+
+msgid "Chiudilo del tutto, anche dalla sua icona accanto all'orologio. Poi si apre qui."
+msgstr "Quit it completely, also from its icon next to the clock. Then it opens here."
+
+msgid "Discord vieta i programmi modificati, e qui il suo aspetto è modificato: può bloccarti l'account. Se vai avanti, il rischio è tuo."
+msgstr "Discord forbids modified clients, and here its look is modified: it can ban your account. If you go on, the risk is yours."
+
+msgid "HO CAPITO, APRI"
+msgstr "I UNDERSTAND, OPEN"
 
 msgid "Discord è chiuso"
 msgstr "Discord is closed"

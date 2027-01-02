@@ -4,12 +4,13 @@ import { Stato } from "stato.slint";
 import { Tasto } from "comuni.slint";
 
 export component VistaDiscord inherits Rectangle {
+    property <bool> windows: Platform.os == OperatingSystemType.windows;
     if Stato.discord-stato != 0: VerticalLayout {
         alignment: center;
         spacing: 16px;
         padding: 40px;
         Text {
-            text: Stato.discord-stato == 1 ? @tr("Discord non è installato") : Stato.discord-stato == 2 ? @tr("Serve un permesso") : Stato.discord-stato == 3 ? @tr("Discord è chiuso") : @tr("Discord sta arrivando…");
+            text: Stato.discord-stato == 1 ? @tr("Discord non è installato") : Stato.discord-stato == 2 ? (root.windows ? @tr("Prima di aprire Discord") : @tr("Serve un permesso")) : Stato.discord-stato == 5 ? @tr("Discord è già aperto") : Stato.discord-stato == 3 ? @tr("Discord è chiuso") : @tr("Discord sta arrivando…");
             color: Tema.testo;
             font-size: 20px * Tema.k;
             font-weight: 800;
@@ -17,6 +18,8 @@ export component VistaDiscord inherits Rectangle {
         }
         if Stato.discord-stato != 4: Text {
             text: Stato.discord-stato == 1 ? @tr("Procurati Discord Phoenix, installalo e torna qui: THE CHAT mostra il programma di Discord, non lo contiene e non lo scarica.")
+                : Stato.discord-stato == 5 ? @tr("Chiudilo del tutto, anche dalla sua icona accanto all'orologio. Poi si apre qui.")
+                : Stato.discord-stato == 2 && root.windows ? @tr("Discord vieta i programmi modificati, e qui il suo aspetto è modificato: può bloccarti l'account. Se vai avanti, il rischio è tuo.")
                 : Stato.discord-stato == 2 ? @tr("Per mettere Discord in questo riquadro THE CHAT deve poterne spostare la finestra. In Impostazioni di Sistema accendi THE CHAT alla voce «Accessibilità». Non legge ciò che Discord mostra.\n\nDiscord vieta i programmi modificati, e qui il suo aspetto è modificato: può bloccarti l'account. Se vai avanti, il rischio è tuo.")
                 : @tr("Si apre qui dentro. Resta un programma a parte, con il suo accesso.");
             color: Tema.testo-fioco;
@@ -26,7 +29,7 @@ export component VistaDiscord inherits Rectangle {
         }
         if Stato.discord-stato == 2 || Stato.discord-stato == 3: HorizontalLayout {
             alignment: center;
-            Tasto { scritta: Stato.discord-stato == 2 ? @tr("DAI IL PERMESSO") : @tr("APRI DISCORD"); principale: true; premuto => { Stato.discord-fai(Stato.discord-stato == 2 ? 1 : 0); } }
+            Tasto { scritta: Stato.discord-stato == 2 ? (root.windows ? @tr("HO CAPITO, APRI") : @tr("DAI IL PERMESSO")) : @tr("APRI DISCORD"); principale: true; premuto => { Stato.discord-fai(Stato.discord-stato == 2 ? 1 : 0); } }
         }
     }
 }

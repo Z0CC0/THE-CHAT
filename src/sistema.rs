@@ -19,15 +19,20 @@ use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetForegroundWindow, 
 use crate::{Copiato, Principale};
 
 const SENZA_CONSOLE: u32 = 0x0800_0000;
+/// Il titolo della finestra, come in `ui/principale.slint`: le due edizioni si possono tenere aperte insieme.
+const NOME: windows::core::PCWSTR = if cfg!(feature = "discord") { w!("THE CHAT with Discord") } else { w!("THE CHAT") };
+const UNICA: windows::core::PCWSTR = if cfg!(feature = "discord") { w!("Local\\THE CHAT with Discord finestra") } else { w!("Local\\THE CHAT finestra") };
 
 /// Gli angoli tondi di Windows 11, come THE QUANT: a una finestra senza cornice vanno chiesti.
 pub fn angoli_tondi(ui: &Principale) {
+    // SAFETY: la finestra e' viva; il valore vale per tutta la chiamata.
+    if let Some(f) = finestra(ui) { unsafe { let _ = DwmSetWindowAttribute(f, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as *const _, 4); } }
+}
+/// La finestra per Windows, appena c'e'.
+pub fn finestra(ui: &Principale) -> Option<HWND> {
     let manico = ui.window().window_handle();
-    let Ok(h) = manico.window_handle() else { return };
-    if let RawWindowHandle::Win32(h) = h.as_raw() {
-        // SAFETY: la finestra e' viva; il valore vale per tutta la chiamata.
-        unsafe { let _ = DwmSetWindowAttribute(HWND(h.hwnd.get() as *mut _), DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const _ as *const _, 4); }
-    }
+    let h = manico.window_handle().ok()?;
+    if let RawWindowHandle::Win32(h) = h.as_raw() { Some(HWND(h.hwnd.get() as *mut _)) } else { None }
 }
 
 /// Chiama `fai` ogni volta che cambia la finestra in primo piano: cosi' non si deve chiedere di continuo.
@@ -46,13 +51,25 @@ pub fn in_primo_piano() -> bool {
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut p)); p == GetCurrentProcessId() }
 }
 
+static MUTEX: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// Questa finestra sta finendo: da adesso se ne puo' aprire un'altra.
+#[cfg(feature = "discord")]
+pub fn cedi(f: HWND) {
+    // SAFETY: il mutex e' nostro e si chiude una volta sola; la finestra e' di questo filo.
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowTextW(f, w!(""));
+        let m = MUTEX.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if m != 0 { let _ = windows::Win32::Foundation::CloseHandle(windows::Win32::Foundation::HANDLE(m as *mut _)); }
+    }
+}
+
 /// Vero se questa e' la prima finestra; altrimenti porta davanti quella che c'e'.
 pub fn unica() -> bool {
     // SAFETY: il nome vale per sempre; il mutex resta aperto finche' vive il processo.
     unsafe {
-        let Ok(_m) = CreateMutexW(None, false, w!("Local\\THE CHAT finestra")) else { return true };
-        if GetLastError() != ERROR_ALREADY_EXISTS { return true }
-        if let Ok(h) = FindWindowW(None, w!("THE CHAT")) { let _ = ShowWindow(h, SW_RESTORE); let _ = SetForegroundWindow(h); }
+        let Ok(m) = CreateMutexW(None, false, UNICA) else { return true };
+        if GetLastError() != ERROR_ALREADY_EXISTS { MUTEX.store(m.0 as isize, std::sync::atomic::Ordering::Relaxed); return true }
+        if let Ok(h) = FindWindowW(None, NOME) { let _ = ShowWindow(h, SW_RESTORE); let _ = SetForegroundWindow(h); }
         false
     }
 }
@@ -70,7 +87,7 @@ pub fn scegli_file() -> Option<String> {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
         let scelto = (|| -> windows::core::Result<String> {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-            d.Show(FindWindowW(None, w!("THE CHAT")).ok())?;
+            d.Show(FindWindowW(None, NOME).ok())?;
             let p = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
             let t = p.to_string()?;
             CoTaskMemFree(Some(p.0 as *const _));
@@ -132,7 +149,7 @@ pub fn scegli_dove(nome: &str) -> Option<String> {
         let scelto = (|| -> windows::core::Result<String> {
             let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
             d.SetFileName(&HSTRING::from(nome))?;
-            d.Show(FindWindowW(None, w!("THE CHAT")).ok())?;
+            d.Show(FindWindowW(None, NOME).ok())?;
             let p = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
             let t = p.to_string()?;
             CoTaskMemFree(Some(p.0 as *const _));

@@ -110,7 +110,7 @@ export global Stato {
     callback inoltra-a(string);
     // l'edizione con Discord: `src/discord.rs`
     in property <bool> con-discord;
-    in property <int> discord-stato: 4;              // 0 si vede, 1 non installato, 2 manca il permesso, 3 chiuso, 4 sta arrivando
+    in property <int> discord-stato: 4;              // 0 si vede, 1 non installato, 2 manca il permesso (su Windows: l'avviso), 3 chiuso, 4 sta arrivando, 5 aperto per conto suo
     in property <float> discord-largo;               // quanto gli serve almeno, in punti; 0 = gli basta quel che ha
     in property <float> discord-alto;
     in property <bool> discord-vestito;              // Discord ha il tema: server e canali stanno nella barra laterale

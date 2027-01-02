@@ -3,9 +3,13 @@
 ## 0.1.7 — Unreleased
 
 ### Added
-- A second app, **THE CHAT with Discord**, for now only on the Mac and only built from source: Discord shows inside the window, next to WhatsApp and
-  Telegram, with the look of THE CHAT. You bring your own Discord Phoenix: THE CHAT neither contains it nor downloads it. Discord forbids modified
-  clients: read the warning in the README first. THE CHAT itself does not change.
+- A second app, **THE CHAT with Discord**, only built from source for now: Discord shows inside the window, next to WhatsApp and Telegram, with the look
+  of THE CHAT. On the Mac it works with the real Discord; on Windows the docking is done and tried with a fake one. You bring your own Discord
+  Phoenix: THE CHAT neither contains it nor downloads it. Discord forbids modified clients: read [the warning](docs/with-discord.md) first. THE CHAT
+  itself does not change.
+
+### Changed
+- A shorter README, with a cover and sharper screenshots. Measurements, tests and the edition with Discord have their own pages in `docs`.
 
 ## 0.1.6 — 2027-01-01 (Windows and Mac)
 

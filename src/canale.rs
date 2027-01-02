@@ -9,7 +9,7 @@ use crate::chiave::{self, Quale};
 use crate::dati;
 use crate::json::{self, Object, Value};
 
-pub const PORTA: u16 = 8797;
+pub const PORTA: u16 = if cfg!(all(windows, feature = "discord")) { 8798 } else { 8797 };
 
 /// `Estraneo`: c'e' un motore, ma non e' quello di questi dati; con la cartella su cui dice di lavorare.
 pub enum Muto { Spento, Altro, Porta(String), Estraneo(String) }

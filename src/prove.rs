@@ -13,6 +13,8 @@ use crate::Principale;
 /// La finestra di una prova non e' mai in primo piano: cio' che si muove si muove lo stesso.
 /// `THECHAT_PROVA_VERA`: i gesti si fanno, ma sulla finestra com'e' davvero, sullo schermo.
 pub fn in_prova() -> bool { std::env::args().any(|a| a == "--gesti") && !vera() }
+#[cfg(all(windows, feature = "discord"))]
+pub fn coi_gesti() -> bool { std::env::args().any(|a| a == "--gesti") }
 fn vera() -> bool { std::env::var_os("THECHAT_PROVA_VERA").is_some() }
 
 /// `THECHAT_PROVA_SCHERMO=x,y`: dove mostrarla davvero, per pesarla.
@@ -62,6 +64,16 @@ pub fn gesti(ui: &Principale, gesti: &str) {
     } else { ui.window().set_size(slint::PhysicalSize::new(1280, 760)) }
     #[cfg(target_os = "macos")]
     if gesti == "-" { return mac::ascolta(ui) }
+    #[cfg(all(windows, feature = "discord"))]
+    if gesti == "-" {
+        crate::discord::appena_c_e(ui);
+        let w = ui.as_weak();
+        std::thread::spawn(move || {
+            for r in std::io::stdin().lines().map_while(Result::ok) { let w = w.clone(); let _ = slint::invoke_from_event_loop(move || { let (tipo, cosa) = r.split_once(':').unwrap_or((&r, "")); if let Some(ui) = w.upgrade() { fai(&ui, tipo, cosa) } }); }
+            let _ = slint::invoke_from_event_loop(crate::chiudi);
+        });
+        return
+    }
     for g in gesti.split(';').filter(|g| !g.trim().is_empty()) {
         let mut p = g.trim().splitn(3, ':');
         let (Some(ms), Some(tipo), cosa) = (p.next().and_then(|q| q.parse().ok()), p.next().map(str::to_owned), p.next().unwrap_or("").to_owned()) else { eprintln!("gesto non capito: {g}"); continue };
@@ -90,6 +102,12 @@ fn fai(ui: &Principale, tipo: &str, cosa: &str) {
         ("muovi", [x, y]) => f.dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(*x, *y) }),
         ("molla", [x, y]) => f.dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(*x, *y), button: PointerEventButton::Left }),
         ("dove", _) => { crate::con(|f, ui| { let s = ui.global::<crate::Stato>(); println!("{cosa}: {}", the_chat::json::compact(&the_chat::json::Object::new().with("righe", f.messaggi.len()).with("primo", f.messaggi.first().map_or("", |m| m.testo.as_str())).with("ultimo", f.messaggi.last().map_or("", |m| m.testo.as_str())).with("staccata", s.get_staccata()).with("fondo", s.get_fondo()).with("cima", !s.get_altri_vecchi()).with("reazioni", slint::Model::iter(&s.get_reazioni()).map(|e| e.to_string()).collect::<Vec<_>>()).with("perche", s.get_reazioni_perche().as_str()).with("avviso", s.get_avviso().as_str()).with("foto", f.foto.len()).into())) }); }
+        #[cfg(all(windows, feature = "discord"))]
+        ("discord", _) => { let s = ui.global::<crate::Stato>(); println!("discord: {} vista={} vestito={} stato-ui={} non-letti={} serve={}x{}", crate::discord::come(), s.get_vista().as_str(), s.get_discord_vestito() as u8, s.get_discord_stato(), s.get_non_letti_discord(), s.get_discord_largo(), s.get_discord_alto()) }
+        #[cfg(all(windows, feature = "discord"))]
+        ("vista", _) => ui.global::<crate::Stato>().set_vista(cosa.into()),
+        #[cfg(all(windows, feature = "discord"))]
+        ("discord-fai", _) => ui.global::<crate::Stato>().invoke_discord_fai(cosa.parse().unwrap_or(0)),
         ("guarda", _) => GUARDA.store(true, std::sync::atomic::Ordering::Relaxed),
         ("suona", _) => { let s = ui.global::<crate::Stato>(); println!("{cosa}: suona={:?} corre={} punto={:.2} tempo={:?} veloce={} registra={} detto={:?} avviso={:?}", s.get_suona().as_str(), s.get_suona_corre(), s.get_suona_punto(), s.get_suona_tempo().as_str(), s.get_suona_veloce(), s.get_registra(), s.get_registra_tempo().as_str(), s.get_avviso().as_str()) }
         ("scelto", _) => { let s = ui.global::<crate::Stato>(); println!("{cosa}: scelto={:?} bozza={:?}", s.get_scelto().as_str(), s.get_bozza().as_str()) }

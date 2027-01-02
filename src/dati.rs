@@ -49,6 +49,9 @@ impl Impostazioni {
 fn di_serie() -> PathBuf {
     #[cfg(target_os = "macos")]
     if let Some(casa) = std::env::home_dir() { return casa.join("Library/Application Support/THE CHAT") }
+    // THE CHAT with Discord e' un'app a parte: i dati dell'altra non li tocca, nemmeno appena costruita
+    #[cfg(all(windows, feature = "discord"))]
+    if std::env::current_exe().is_ok_and(|e| e.ancestors().any(|p| p.file_name().is_some_and(|n| n == "target"))) { return programma().join("data-discord") }
     programma().join("data")
 }
 

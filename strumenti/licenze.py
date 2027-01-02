@@ -23,6 +23,7 @@ def pacchetti(dove, *quale):
         if p["source"] or "vendor" in p["manifest_path"]: yield f"{n} {ver[1:]}", p["license"] or "", p["repository"] or "", pathlib.Path(p["manifest_path"]).parent
 
 
+TEMA = "libphoenix" if MAC else "phoenix.dll"
 def licenze(discord=False):
     """I testi delle licenze di tutto cio' che finisce negli eseguibili."""
     v = list(pacchetti(R))
@@ -37,7 +38,7 @@ def licenze(discord=False):
     if discord and tema.is_dir():
         gia = {x[0] for x in v}
         v += [x for x in pacchetti(tema, "-p", "phoenix-loader") if x[0] not in gia]
-        v.append(("Sunbird, changed (the theme library, libphoenix)", "EUPL-1.2", "https://github.com/sunbird-tools/sunbird", R / "discord-tema"))
+        v.append((f"Sunbird, changed (the theme library, {TEMA})", "EUPL-1.2", "https://github.com/sunbird-tools/sunbird", R / "discord-tema"))
     testi, righe = {}, []
     for nome, sigla, dove, d in v:
         righe.append(f"{nome}  {sigla}  {dove}")
@@ -47,7 +48,7 @@ def licenze(discord=False):
     t = ["THE CHAT is licensed under PolyForm Noncommercial 1.0.0 with additional terms (see LICENSE); the whatsapp folder is under MIT. It also contains the works of others listed here, each under its own license.",
          "", PONTE + " contains go.mau.fi/libsignal, which is GPL-3.0: that executable, as a whole, is distributed",
          "under the GPL-3.0. Its complete source is at https://github.com/Z0CC0/THE-CHAT, folder whatsapp, with the versions in go.mod.", "",
-         *(["libphoenix, the library that gives Discord its look, is Sunbird changed by us and stays under the EUPL-1.2. Its complete source is Sunbird at the",
+         *([f"{TEMA}, the library that gives Discord its look, is Sunbird changed by us and stays under the EUPL-1.2. Its complete source is Sunbird at the",
             "commit named in discord-tema/costruisci.sh with the changes in discord-tema/solo-aspetto.patch, both at https://github.com/Z0CC0/THE-CHAT.", ""] if discord else []), *righe]
     for x, chi in testi.items(): t += ["", "=" * 100, ", ".join(sorted(set(chi))), "=" * 100, x]
     return "\n".join(t) + "\n"

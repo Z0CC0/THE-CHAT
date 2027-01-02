@@ -1,4 +1,4 @@
-"""LE SCHERMATE DEL README, in inglese, con chat inventate: la finestra vera, mai mostrata, coi servizi finti. Niente rete, niente account.
+"""LE SCHERMATE DEL README, in inglese, con chat inventate: la finestra vera, mai mostrata, coi servizi finti, a scala doppia. Niente rete, niente account.
    python strumenti/schermate.py [cartella]      serve `sh strumenti/costruisci.sh finta`, il Telegram finto e Pillow. Senza cartella: docs/."""
 import http.client, json, math, os, pathlib, shutil, struct, subprocess, sys, tempfile, time, wave
 from PIL import Image, ImageDraw
@@ -10,7 +10,7 @@ T = pathlib.Path(tempfile.mkdtemp(prefix="the-chat-schermate-"))
 FUORI = pathlib.Path(sys.argv[1]).resolve() if sys.argv[1:] else R / "docs"
 MAC = sys.platform == "darwin"; E = "" if MAC else ".exe"; VOCE = f"THE CHAT prova {os.getpid()}"
 PORTA, EXE = "8829", pathlib.Path(os.environ.get("THECHAT_ESEGUIBILI") or R / "target/release")
-AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug" / ("libtdjson.dylib" if MAC else "tdjson.dll")), "THECHAT_WHATSAPP": str(R / f"target/finta/wa-finta{E}"), "THECHAT_PORTACHIAVI": VOCE, "THECHAT_WAFINTA_QR": "0.3",
+AMB = {**os.environ, "THECHAT_PORT": PORTA, "THECHAT_DATA": str(T / "data"), "THECHAT_TDJSON": str(R / "target/finta/debug" / ("libtdjson.dylib" if MAC else "tdjson.dll")), "THECHAT_WHATSAPP": str(R / f"target/finta/wa-finta{E}"), "THECHAT_PORTACHIAVI": VOCE, "THECHAT_WAFINTA_QR": "0.3", "SLINT_SCALE_FACTOR": "2",
        "THECHAT_AVVISI": str(T / "avvisi.jsonl"), "THECHAT_FINTA_INGLESE": "1", "THECHAT_WAFINTA_INGLESE": "1", "THECHAT_FINTA_SONDAGGI": "1", "THECHAT_FINTA_FOTO": str(T / "lago.jpg"), "THECHAT_WAFINTA_FOTO": str(T / "lago.jpg"),
        "THECHAT_MICROFONO": str(T / "microfono.wav"), "THECHAT_FINTA_VOCE": str(T / "voce.ogg")}
 
@@ -47,8 +47,8 @@ try:
     for t in ("Shall I book the train? 🚆", "Il lago", "Il vocale"): comando("messaggi.invia", chat="Paolo Finto", testo=t); time.sleep(0.2)
     comando("messaggi.invia", chat="Marta Esempio", testo="The times are here: https://example.com/trains?from=here&to=lake"); time.sleep(1.5)
     P = "clic:150,254"
-    finestra("guarda:", "clic:200,106", 300, P, 1500, *foto("finestra"), "destro:1050,430", 500, *foto("menu"), "esc:", 200, "clic:1082,709", 400, "tasti:heart", 400, *foto("emoji"), "esc:", 200, "clic:1132,709", 3000, *foto("registra"), "esc:", 300)
-    finestra("guarda:", "clic:70,106", 300, P, 1500, *foto("whatsapp"), "clic:200,106", 300, "clic:150,431", 1200, *foto("sondaggi"), "clic:220,62", 600, *foto("impostazioni"))
+    finestra("misura:2560x1520", "guarda:", "clic:200,106", 300, P, 1500, *foto("finestra"), "destro:1050,430", 500, *foto("menu"), "esc:", 200, "clic:1082,709", 400, "tasti:heart", 400, *foto("emoji"), "esc:", 200, "clic:1132,709", 3000, *foto("registra"), "esc:", 300)
+    finestra("misura:2560x1520", "guarda:", "clic:70,106", 300, P, 1500, *foto("whatsapp"), "clic:200,106", 300, "clic:150,431", 1200, *foto("sondaggi"), "clic:220,62", 600, *foto("impostazioni"))
 finally:
     m.kill(); m.wait(); time.sleep(0.5); shutil.rmtree(T, ignore_errors=True)
     if MAC: subprocess.run(["security", "delete-generic-password", "-s", VOCE], capture_output=True)

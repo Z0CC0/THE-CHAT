@@ -295,8 +295,8 @@ impl Motore {
                 *prendi(&io.da_aprire) = Some((m.chat, if forum { m.argomento } else { 0 }));
                 io.suona();
                 let qui = std::env::current_exe().unwrap_or_default();
-                // nel pacchetto si chiama «THE CHAT.exe», appena compilata «the-chat.exe»
-                let finestra = Some(qui.with_file_name("THE CHAT.exe")).filter(|p| p.exists()).unwrap_or_else(|| qui.with_file_name("the-chat.exe"));
+                // nel pacchetto ha il nome dell'app, appena compilata «the-chat.exe»
+                let finestra = Some(qui.with_file_name(if cfg!(feature = "discord") { "THE CHAT with Discord.exe" } else { "THE CHAT.exe" })).filter(|p| p.exists()).unwrap_or_else(|| qui.with_file_name("the-chat.exe"));
                 let _ = std::process::Command::new(finestra).spawn();   // se e' gia' aperta viene solo davanti
             });
         }
